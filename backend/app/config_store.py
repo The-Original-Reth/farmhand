@@ -34,6 +34,7 @@ MAX_FILE_BYTES = 1_000_000
 DEFAULT_APPEARANCE = {"scheme": "farmhand", "contrast": 0, "font": "archivo", "size": "default", "file_name_color": "auto"}
 # monitor_order: the Monitor page's cameras in the order they were dragged into, as "printer id:camera name"
 # monitor_max_zoom: how far in a camera can be zoomed on the Monitor page, one of MONITOR_ZOOMS
+# monitor_hidden: cameras left off the Monitor page (unticked there), as "printer id:camera name"
 # farm_cost_order: the Farm cost page's printers in the order they were dragged into, as printer ids (printers not in
 # it come after, by name)
 # tool_links: the websites listed on the Tools page, in the order given, each {"name", "url"} (url http or https).
@@ -63,7 +64,7 @@ DEFAULT_TOOL_LINKS = [
 #   energy_price_months: {"2026-03": 0.14}: a month's own price, typed in its row; it wins over the history
 DEFAULT_PREFERENCES = {
     "model_sort": {"key": "name", "dir": "asc"}, "printer_sort": {"key": "name", "dir": "asc"}, "monitor_order": [],
-    "monitor_max_zoom": 4, "farm_cost_order": [],
+    "monitor_max_zoom": 4, "monitor_hidden": [], "farm_cost_order": [],
     "tool_links": DEFAULT_TOOL_LINKS,
     "energy_price_per_kwh": None, "energy_price_history": [], "energy_price_months": {},
     "time_zone": None,
@@ -123,6 +124,7 @@ def normalize_preferences(raw) -> dict:
         },
         "printer_sort": _sort(p.get("printer_sort"), DEFAULT_PREFERENCES["printer_sort"]),
         "monitor_order": _camera_keys(p.get("monitor_order")),
+        "monitor_hidden": _camera_keys(p.get("monitor_hidden")),
         "monitor_max_zoom": p["monitor_max_zoom"] if type(p.get("monitor_max_zoom")) is int and p["monitor_max_zoom"] in MONITOR_ZOOMS
         else DEFAULT_PREFERENCES["monitor_max_zoom"],
         "farm_cost_order": _printer_ids(p.get("farm_cost_order")),

@@ -389,7 +389,7 @@ def test_printer_orders_come_back_by_name_on_a_farmhand_that_numbers_them_differ
         printer_service.create_printer(db_session, name=name, kind=None, wired_ip=None, wireless_ip=None)
     folder = _folder(share)
     # written by a Farmhand where VT 1026 was 7, Prusa_2 was 1 and Lulzbot was 5 (and one this Farmhand hasn't got)
-    prefs = {"farm_cost_order": [7, 1, 5, 9], "monitor_order": ["7:Front", "1:top", "9:Chamber", "5:rear"],
+    prefs = {"farm_cost_order": [7, 1, 5, 9], "monitor_order": ["7:Front", "1:top", "9:Chamber", "5:rear"], "monitor_hidden": ["1:top", "9:Chamber"],
              "tool_links": [{"name": "Zebra", "url": "https://z.example"}, {"name": "Apple", "url": "https://a.example"}]}
     names = {7: "VT 1026", 1: "Prusa_2", 5: "Lulzbot", 9: "Gone printer"}
     cs.write_document(folder, cs.build_document(cs.normalize_config({"preferences": prefs}), None, None, [], printer_names=names))
@@ -400,6 +400,7 @@ def test_printer_orders_come_back_by_name_on_a_farmhand_that_numbers_them_differ
     got = svc.get_config(db_session)["preferences"]
     assert got["farm_cost_order"] == [3, 2, 1]  # VT 1026, Prusa_2, Lulzbot, in this Farmhand's numbers
     assert got["monitor_order"] == ["3:Front", "2:top", "1:rear"]
+    assert got["monitor_hidden"] == ["2:top"]  # the hidden cameras too (one of a printer not here left out)
     assert [link["name"] for link in got["tool_links"]] == ["Zebra", "Apple"]  # the Tools page's order, as it was
 
 

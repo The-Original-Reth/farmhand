@@ -56,7 +56,7 @@ def build_document(db: Session) -> dict:
 
 def _orders_here(db: Session, prefs: dict, printer_names: dict[str, str]) -> dict:
     """
-    The orders kept by printer number (Farm cost's printers, Monitor's "number:camera"), in this Farmhand's numbers:
+    The orders kept by printer number (Farm cost's printers, Monitor's "number:camera" order and hidden cameras), in this Farmhand's numbers:
     the file says which printer each of its numbers was, and they're matched here by name (one not here is left out).
     A file from before it said leaves them as they are.
     """
@@ -77,7 +77,10 @@ def _orders_here(db: Session, prefs: dict, printer_names: dict[str, str]) -> dic
         return out
 
     farm = [local(n) for n in prefs.get("farm_cost_order") or []]
-    return {**prefs, "farm_cost_order": [n for n in farm if n is not None], "monitor_order": cameras(prefs.get("monitor_order"))}
+    return {
+        **prefs, "farm_cost_order": [n for n in farm if n is not None], "monitor_order": cameras(prefs.get("monitor_order")),
+        "monitor_hidden": cameras(prefs.get("monitor_hidden")),
+    }
 
 
 @dataclass

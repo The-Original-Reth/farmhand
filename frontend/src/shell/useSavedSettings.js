@@ -57,6 +57,7 @@ export function useSavedSettings() {
   const [printerSort, setPrinterSort] = useState(loadPrinterSort);
   const [monitorOrder, setMonitorOrder] = useState([]); // the Monitor page's cameras as dragged into order
   const [monitorMaxZoom, setMonitorMaxZoom] = useState(4); // how far in a Monitor camera can be zoomed
+  const [monitorHidden, setMonitorHidden] = useState([]); // the Monitor cameras unticked there (keys like monitorOrder's)
   const [farmCostOrder, setFarmCostOrder] = useState([]); // the Farm cost page's printers as dragged into order (ids)
   const [toolLinks, setToolLinks] = useState([]); // the Tools page's websites
   const [energyPrices, setEnergyPrices] = useState(NO_ENERGY_PRICES); // the price of electricity set on the Power page
@@ -86,6 +87,7 @@ export function useSavedSettings() {
     }
     setMonitorOrder(listOr(prefs.monitor_order));
     setMonitorMaxZoom(prefs.monitor_max_zoom || 4);
+    setMonitorHidden(listOr(prefs.monitor_hidden));
     setFarmCostOrder(listOr(prefs.farm_cost_order));
     setToolLinks(listOr(prefs.tool_links));
     // The server saves each month's Farm cost record when the month ends in the farm's time zone: tell it this
@@ -167,11 +169,12 @@ export function useSavedSettings() {
     saveModelSort(next);
     queueSave({ preferences: { model_sort: next } });
   };
-  // The Monitor page's Save layout: sent at once, and only taken as saved once the server says so (an error is shown
+  // The Monitor page's Save layout (the order, and the cameras unticked): sent at once, and only taken as saved once the server says so (an error is shown
   // there, by the button)
-  const saveMonitorOrder = async (next) => {
-    const r = await saveConfig({ preferences: { monitor_order: next } });
+  const saveMonitorOrder = async (next, hidden = monitorHidden) => {
+    const r = await saveConfig({ preferences: { monitor_order: next, monitor_hidden: hidden } });
     setMonitorOrder(r.config.preferences.monitor_order);
+    setMonitorHidden(listOr(r.config.preferences.monitor_hidden));
   };
   // The Tools page's Save, the same way: an error is shown there
   const saveToolLinks = async (next) => {
@@ -208,7 +211,7 @@ export function useSavedSettings() {
     appearance: { saved: appearance, shown: preview || appearance, change: changeAppearance, save: commitAppearance, discard: discardAppearance },
     modelSort: { value: modelSort, change: changeModelSort },
     printerSort: { value: printerSort, change: changePrinterSort },
-    monitor: { order: monitorOrder, saveOrder: saveMonitorOrder, maxZoom: monitorMaxZoom, changeMaxZoom: changeMonitorMaxZoom },
+    monitor: { order: monitorOrder, hidden: monitorHidden, saveOrder: saveMonitorOrder, maxZoom: monitorMaxZoom, changeMaxZoom: changeMonitorMaxZoom },
     farmCost: { order: farmCostOrder, changeOrder: changeFarmCostOrder },
     tools: { links: toolLinks, save: saveToolLinks },
     energy: { prices: energyPrices, changePrice: changeEnergyPrice, changeMonthPrice },

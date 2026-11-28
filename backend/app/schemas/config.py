@@ -35,6 +35,7 @@ class PreferencesData(BaseModel):
     printer_sort: SortData = SortData(key="name", dir="asc")  # the Printers page's list
     monitor_order: list[str] = []
     monitor_max_zoom: int = 4
+    monitor_hidden: list[str] = []  # cameras left off the Monitor page, as "printer id:camera name"
     farm_cost_order: list[int] = []  # the Farm cost page's printers as dragged into order (printer ids)
     tool_links: list[ToolLinkData] = []  # the Tools page's websites, in order
     energy_price_per_kwh: float | None = None  # $ per kWh, typed on the Power page; null = not set

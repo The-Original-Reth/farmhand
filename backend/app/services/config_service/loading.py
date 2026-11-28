@@ -185,7 +185,7 @@ def restore(db: Session) -> dict:
     result["brought_in"] = brought_in
     # the printer orders once more, now the printers from the printers/ files are here too (a new Farmhand had none)
     ordered = _orders_here(db, doc["preferences"], doc["printer_names"])
-    save_config(db, {"preferences": {k: ordered[k] for k in ("farm_cost_order", "monitor_order") if k in ordered}})
+    save_config(db, {"preferences": {k: ordered[k] for k in ("farm_cost_order", "monitor_order", "monitor_hidden") if k in ordered}})
     # the plugins installed there, each one not here yet registered again: without a token (the file never has one)
     plugins = plugin_registry.restore_entries(db, doc["plugins"])
     result["warnings"] += plugins.pop("warnings")

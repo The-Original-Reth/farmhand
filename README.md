@@ -663,6 +663,9 @@ list is checked again every five minutes while the page is open.
 - **Arranging:** drag a camera onto another to move it there, then **Save layout**. The order is kept on the
   server, so every browser shows the same. **Discard** goes back to the saved order; leaving the page with an
   unsaved layout asks first.
+- **Leaving a camera off:** a printer with two or more cameras gets a tick box for each under the grid
+  (*Cameras shown*). Untick one to leave it off the wall, then **Save layout**; tick it again to bring it back where it
+  was. Each printer keeps at least one camera on the wall.
 - **Zoom:** scroll over a camera to zoom in toward the pointer, drag a zoomed camera to look around, and click
   the badge in its corner (e.g. *2.6× ✕*) to see the whole picture again. **Max zoom** (2× to 8×, beside Save
   layout) limits how far, for everyone. Zoom only enlarges the picture the camera sends, so it gets softer the
