@@ -342,9 +342,9 @@ def stream_slideshow_picture(show: str, name: str, db: Session = Depends(get_db)
 
 
 @router.get("/stream/music/{name}", dependencies=[Depends(needs("stream:read", limited=False))])
-def stream_track(name: str, db: Session = Depends(get_db)):
+def stream_track(name: str, request: Request, db: Session = Depends(get_db)):
     """A track of the stream's music, from whichever chosen folder has it (another stream plugin's, passed on)."""
-    return _stream_file(db, lambda: stream_track_response(music_sources.find(db, name)))
+    return _stream_file(db, lambda: stream_track_response(music_sources.find(db, name), request))
 
 
 # ------------------------------------------------------------------ stream:backup (a plugin's own settings, kept with Farmhand's)

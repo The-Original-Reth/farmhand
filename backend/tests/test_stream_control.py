@@ -81,7 +81,18 @@ class FakeStreams:
             path = "/api/stream"  # (it answers its page)
         if path.startswith(("/api/stream/pictures/", "/api/stream/slideshows/", "/api/stream/music/")):  # its own stream folder
             name = path.rsplit("/", 1)[1]
-            return httpx.Response(200, content=b"picture:" + name.encode()) if name != "gone.png" else httpx.Response(404)
+            if name == "gone.png":
+                return httpx.Response(404)
+            body = b"picture:" + name.encode()
+            asked = request.headers.get("range", "")
+            if asked.startswith("bytes="):  # a part of it, as the plugins' own FileResponse answers one
+                start, _, end = asked[len("bytes="):].partition("-")
+                start, end = int(start), min(int(end) if end else len(body) - 1, len(body) - 1)
+                if start >= len(body):
+                    return httpx.Response(416, headers={"content-range": f"bytes */{len(body)}"})
+                return httpx.Response(206, content=body[start:end + 1], headers={
+                    "accept-ranges": "bytes", "content-range": f"bytes {start}-{end}/{len(body)}", "etag": '"e1"'})
+            return httpx.Response(200, content=body, headers={"accept-ranges": "bytes", "etag": '"e1"'})
         if path.startswith("/api/stream") and not path.startswith("/api/stream-control"):  # a plugin from before Stream control
             if path == "/api/stream/start":
                 if host in self.refuse:
@@ -432,6 +443,36 @@ def test_music_plays_from_the_folders_chosen_without_copying(api):
     m = api.put("/stream-control", json={"music_from": ["stream-control", "stream"]}).json()["media"]
     assert m["music"] == ["own.mp3", "beat.mp3"]
     assert api.put("/stream-control", json={"music_from": []}).status_code == 422
+
+
+def test_a_plugins_track_can_be_started_mid_track(api):
+    """The page plays along with a live stream from where its track is: the browser asks for that part (Range), which
+    is passed on to the plugin, and its answer (206, the part, its size) back, so the player can seek in the track."""
+    fake = FakeStreams()
+    remote.transport = httpx.MockTransport(fake.handle)
+    switch(api)
+    token = add_stream_plugin(api, "stream", "YouTube")
+    api.put("/stream-control", json={"music_from": ["stream"]})
+
+    whole = api.get("/stream-control/music/beat.mp3")
+    assert whole.status_code == 200 and whole.content == b"picture:beat.mp3"
+    assert whole.headers["accept-ranges"] == "bytes" and whole.headers["content-length"] == "16"
+    part = api.get("/stream-control/music/beat.mp3", headers={"Range": "bytes=8-11"})
+    assert part.status_code == 206 and part.content == b"beat"
+    assert part.headers["content-range"] == "bytes 8-11/16" and part.headers["content-length"] == "4"
+    assert part.headers["etag"] == '"e1"' and part.headers["content-type"] == "audio/mpeg"
+    assert api.get("/stream-control/music/beat.mp3", headers={"Range": "bytes=8-"}).content == b"beat.mp3"
+    past = api.get("/stream-control/music/beat.mp3", headers={"Range": "bytes=99-"})
+    assert past.status_code == 416 and past.headers["content-range"] == "bytes */16"
+    # the same for a stream plugin fetching it through the plugin API
+    got = api.get("/plugin-api/v1/stream/music/beat.mp3", headers={"Authorization": f"Bearer {token}", "Range": "bytes=0-6"})
+    assert got.status_code == 206 and got.content == b"picture"
+
+    # Stream control's own tracks: from its own folder, parts as well
+    api.post("/stream-control/music", files=[("files", ("own.mp3", b"ID3own", "audio/mpeg"))])
+    api.put("/stream-control", json={"music_from": ["stream-control"]})
+    own = api.get("/stream-control/music/own.mp3", headers={"Range": "bytes=3-"})
+    assert own.status_code == 206 and own.content == b"own"
 
 
 def test_a_plugin_that_answers_slowly_keeps_its_tracks_playing(api, monkeypatch):
