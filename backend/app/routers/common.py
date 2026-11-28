@@ -30,14 +30,16 @@ def stream_picture_response(path) -> Response:
     return FileResponse(path, media_type=kind, headers={"Cache-Control": "no-cache", **(SVG_HEADERS if kind == "image/svg+xml" else {})})
 
 
-def stream_track_response(where) -> Response:
+def stream_track_response(where, request: Request) -> Response:
     """A track of the stream's music, as stream_control.music_sources.find found it: Stream control's own file, or a
-    stream plugin's passed on as it comes (NotFound when that plugin hasn't got it)."""
+    stream plugin's passed on as it comes (NotFound when that plugin hasn't got it). Either way the part of it a Range
+    header asks for (206), so the page's player can start it mid-track, playing along with a live stream."""
     from ..services.stream_control import media, music_sources
 
     if isinstance(where, tuple):
         address, path = where
-        return StreamingResponse(music_sources.passed_on(address, path), media_type="audio/mpeg", headers={"Cache-Control": "no-cache"})
+        status, headers, body = music_sources.passed_on(address, path, request.headers.get("range"))
+        return StreamingResponse(body, status_code=status, media_type="audio/mpeg", headers={**headers, "Cache-Control": "no-cache"})
     return FileResponse(where, media_type=media.TRACK_TYPES[where.suffix.lower()], headers={"Cache-Control": "no-cache"})
 
 

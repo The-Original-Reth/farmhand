@@ -179,19 +179,29 @@ def _find(db: Session, name: str) -> Path | tuple[str, str]:
     raise NotFound("That track isn't in the music folders chosen.")
 
 
-def passed_on(address: str, path: str) -> Iterator[bytes]:
-    """A plugin's track, passed on as it comes (NotFound when the plugin hasn't got it)."""
+# what the plugin says of a track that's passed on with it: the browser's player seeks in a track only when it's told the
+# track's size and that parts of it can be asked for (Range), so playing along from mid-track works
+PASSED_HEADERS = ("content-length", "content-range", "accept-ranges", "last-modified", "etag")
+
+
+def passed_on(address: str, path: str, range_: str | None = None) -> tuple[int, dict[str, str], Iterator[bytes]]:
+    """A plugin's track, passed on as it comes: (its status, PASSED_HEADERS as it gave them, the bytes). `range_`: the
+    Range header the browser asked with, passed on, so the answer is the part asked for (206) and the browser can seek
+    in it. Asked for as it is on disk (not compressed), so its Content-Length is the bytes passed on. NotFound when the
+    plugin hasn't got the track."""
     client = httpx.Client(transport=remote.transport, timeout=TRACK_TIMEOUT, follow_redirects=False)
     try:
-        req = client.build_request("GET", f"{address}{path}")
+        asked = {"Accept-Encoding": "identity", **({"Range": range_} if range_ else {})}
+        req = client.build_request("GET", f"{address}{path}", headers=asked)
         r = client.send(req, stream=True)
     except httpx.HTTPError as e:
         client.close()
         raise NotFound(remote.unreachable(address, e)) from None
-    if r.status_code != 200:
+    if r.status_code not in (200, 206, 416):  # (416: the part asked for is past the end: said so, as the plugin did)
         r.close()
         client.close()
         raise NotFound("The stream plugin hasn't got that track any more.")
+    headers = {k: r.headers[k] for k in PASSED_HEADERS if k in r.headers}
 
     def body() -> Iterator[bytes]:
         try:
@@ -200,4 +210,4 @@ def passed_on(address: str, path: str) -> Iterator[bytes]:
             r.close()
             client.close()
 
-    return body()
+    return r.status_code, headers, body()

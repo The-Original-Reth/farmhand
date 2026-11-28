@@ -6,7 +6,7 @@ Changes answer the whole page (GET /stream-control) except where said.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -291,9 +291,9 @@ def delete_slideshow_picture(name: str, picture: str, confirm: bool = Query(Fals
 
 
 @router.get("/music/{name}")
-def get_track(name: str, db: Session = Depends(get_db)):
+def get_track(name: str, request: Request, db: Session = Depends(get_db)):
     """A track of the stream's music, from whichever chosen folder has it (a stream plugin's passed on, not copied)."""
-    return _media(lambda: stream_track_response(music_sources.find(db, name)))
+    return _media(lambda: stream_track_response(music_sources.find(db, name), request))
 
 
 @router.post("/music", status_code=201)
