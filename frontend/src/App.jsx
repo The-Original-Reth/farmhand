@@ -90,7 +90,7 @@ function SectionPage({ section, nav, compare, settings, plugins }) {
     case "power":
       return <PowerSection prices={energy.prices} onEnergyPrice={energy.changePrice} onMonthPrice={energy.changeMonthPrice} saveState={saveState} />;
     case "monitor":
-      return <MonitorSection order={monitor.order} onSave={monitor.saveOrder} maxZoom={monitor.maxZoom} onMaxZoom={monitor.changeMaxZoom} />;
+      return <MonitorSection order={monitor.order} hidden={monitor.hidden} onSave={monitor.saveOrder} maxZoom={monitor.maxZoom} onMaxZoom={monitor.changeMaxZoom} />;
     case "tools":
       return <ToolsSection links={tools.links} onSave={tools.save} />;
     case "plugins":

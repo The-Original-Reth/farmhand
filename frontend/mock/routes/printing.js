@@ -56,7 +56,9 @@ export function printingRoutes(ctx) {
     const board = p.id % 2 ? { name: "Pi 4", model: "Raspberry Pi 4 Model B Rev 1.5", memory_gb: 4 } : { name: "CM4", model: "Raspberry Pi Compute Module 4 Rev 1.1", memory_gb: 2 };
     // (found: Crowsnest stopped and go2rtc found on the printer, Mainsail still listing Crowsnest's camera, as on even
     // ones whose id is 2 more than a multiple of 4: the sample V2 BOG; the other even ones have it set up in Mainsail)
-    if (p.id % 2 === 0) return { webcams: [camera({ name: p.id % 4 === 2 ? "rear" : "Chamber", service: "webrtc-go2rtc", snapshot_url: cameraPicture(1280, 720), target_fps: 15, ...(p.id % 4 === 2 ? { found: "go2rtc" } : {}) })], error: null, board };
+    // (each has a nozzle camera too: two cameras from one printer, as some of the farm's have)
+    const nozzle = [camera({ name: "Nozzle", service: "webrtc-go2rtc", snapshot_url: cameraPicture(1280, 720), target_fps: 15 })];
+    if (p.id % 2 === 0) return { webcams: [camera({ name: p.id % 4 === 2 ? "rear" : "Chamber", service: "webrtc-go2rtc", snapshot_url: cameraPicture(1280, 720), target_fps: 15, ...(p.id % 4 === 2 ? { found: "go2rtc" } : {}) }), ...nozzle], error: null, board };
     const { width, height, fps } = crowsnestCapture(p);
     const stream = `/mock-api/printers/${p.id}/webcam/?action=stream`;
     return { webcams: [camera({ service: "mjpegstreamer-adaptive", stream_url: stream, snapshot_url: cameraPicture(width, height), target_fps: fps, aspect_ratio: width / height > 1.5 ? "16:9" : "4:3" })], error: null, board };

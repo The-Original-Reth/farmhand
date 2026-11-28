@@ -101,6 +101,17 @@ def test_the_monitor_order_is_kept_on_its_own(client):
     assert c.get("/settings/config").json()["config"]["preferences"]["monitor_order"] == ["8:Chamber", "3:rear"]
 
 
+def test_the_monitor_hidden_cameras_are_kept_with_the_order(client):
+    c, _ = client
+    assert c.get("/settings/config").json()["config"]["preferences"]["monitor_hidden"] == []
+    r = c.put("/settings/config", json={"preferences": {"monitor_order": ["8:Chamber", "8:Nozzle"], "monitor_hidden": ["8:Nozzle", "8:Nozzle", 3, ""]}})
+    prefs = r.json()["config"]["preferences"]
+    assert prefs["monitor_hidden"] == ["8:Nozzle"]  # each once; junk dropped
+    assert prefs["monitor_order"] == ["8:Chamber", "8:Nozzle"]
+    c.put("/settings/config", json={"preferences": {"monitor_max_zoom": 6}})  # another preference leaves it alone
+    assert c.get("/settings/config").json()["config"]["preferences"]["monitor_hidden"] == ["8:Nozzle"]
+
+
 def test_the_farm_cost_order_is_printer_ids(client):
     c, _ = client
     assert c.get("/settings/config").json()["config"]["preferences"]["farm_cost_order"] == []
