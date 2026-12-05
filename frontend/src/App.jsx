@@ -15,6 +15,7 @@ import { PrintersSection } from "./printers/PrintersSection.jsx";
 import { MaintenanceBanner } from "./printers/MaintenanceBanner.jsx";
 import { PowerSection } from "./power/PowerSection.jsx";
 import { FarmCostSection } from "./farmcost/FarmCostSection.jsx";
+import { StatsSection } from "./stats/StatsSection.jsx";
 import { EnergyPricesContext } from "./lib/energyPrice.js";
 import { OpenPrinterUiContext } from "./printers/webUi.js";
 import { MonitorSection } from "./monitor/MonitorSection.jsx";
@@ -88,6 +89,8 @@ function SectionPage({ section, nav, compare, settings, plugins }) {
       );
     case "farm-cost":
       return <FarmCostSection order={farmCost.order} onOrder={farmCost.changeOrder} />;
+    case "stats":
+      return <StatsSection />;
     case "power":
       return <PowerSection prices={energy.prices} onEnergyPrice={energy.changePrice} onMonthPrice={energy.changeMonthPrice} saveState={saveState} />;
     case "monitor":

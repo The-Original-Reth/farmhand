@@ -105,6 +105,7 @@
   ["GET", "/source-models/{source_model_id}/bundles"],
   ["GET", "/source-models/{source_model_id}/versions/{version}/download"],
   ["GET", "/source-models/{source_model_id}/versions/{version}/thumbnail"],
+  ["GET", "/stats"],
   ["GET", "/stream-control"],
   ["GET", "/stream-control/fonts/{key}"],
   ["GET", "/stream-control/music/{name}"],
