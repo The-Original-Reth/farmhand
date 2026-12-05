@@ -29,6 +29,10 @@ jobs:
           python-version: "3.12"  # backend/Dockerfile
           cache: pip
           cache-dependency-path: backend/requirements*.txt
+      # The libraries gmsh needs to load (it draws STEP / IGES previews), as backend/Dockerfile installs them
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgomp1 libglu1-mesa libgl1 libxcursor1 libxft2 libxinerama1 libxrender1
       - run: pip install -r requirements.txt
       - run: python -m pytest -q
 
