@@ -1323,6 +1323,9 @@ backend at all, use mockup mode (above).
   (`tests/fake_moonraker.py`, `tests/fake_prusalink.py`).
 - **Frontend:** `npm run build` builds it; `npm run check:themes` checks every colour scheme's contrast;
   `npm run check:mock` checks the mockup answers every route of the real API.
+- **On GitHub:** every pull request, and every push to `main`, runs both of the above on Linux
+  (`.github/workflows/tests.yml`): **Backend tests** (all of them, the Linux-only ones included) and **Frontend
+  build and checks**. Their results show in the pull request's checks.
 - **Real hardware:** NAS mounting (SMB and NFS), Moonraker history/maintenance, Mainsail cameras (MJPEG and
   WebRTC through go2rtc) and a Buddy3D camera through Farmhand's go2rtc have been used against real devices. The PrusaLink connection and sending G-code to a Klipper printer follow the printers' published APIs
   but haven't been tried against a real printer yet; if one fails, its message on the page is the printer's own

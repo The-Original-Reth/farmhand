@@ -70,6 +70,7 @@ def db_session(monkeypatch):
     from app import config
 
     monkeypatch.setattr(config.settings, "storage_root", tmp_storage)
+    monkeypatch.setattr(config.settings, "storage_browse_root", "")  # see api
 
     storage.reset()
     yield session
@@ -88,6 +89,9 @@ def api(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, future=True)
     monkeypatch.setattr(config.settings, "storage_root", str(tmp_path / "storage"))
+    # The browse root follows storage_root (its parent), whatever the environment says: inside Farmhand's container
+    # FARMHAND_STORAGE_BROWSE_ROOT is /data, which would refuse every folder a test chooses under tmp_path.
+    monkeypatch.setattr(config.settings, "storage_browse_root", "")
     storage.reset()
 
     def override():
