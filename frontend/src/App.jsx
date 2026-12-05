@@ -17,6 +17,7 @@ import { PowerSection } from "./power/PowerSection.jsx";
 import { FarmCostSection } from "./farmcost/FarmCostSection.jsx";
 import { StatsSection } from "./stats/StatsSection.jsx";
 import { EnergyPricesContext } from "./lib/energyPrice.js";
+import { OpenPrinterUiContext } from "./printers/webUi.js";
 import { MonitorSection } from "./monitor/MonitorSection.jsx";
 import { StorageSection } from "./storage/StorageSection.jsx";
 import { ToolsSection } from "./tools/ToolsSection.jsx";
@@ -154,6 +155,7 @@ function FarmhandApp() {
 
   return (
     <EnergyPricesContext.Provider value={settings.energy.prices}>
+    <OpenPrinterUiContext.Provider value={nav.openPrinterUi}>
     <div
       style={{
         ...ui,
@@ -226,8 +228,8 @@ function FarmhandApp() {
             </div>}
           </div>
         </div>
-        {PLUGIN_SECTION.test(nav.section) && nav.section !== pluginSection(STREAM_CONTROL) ? (
-          // a plugin's page fills the space under the top bar, and scrolls itself
+        {(PLUGIN_SECTION.test(nav.section) && nav.section !== pluginSection(STREAM_CONTROL)) || nav.fillsPage ? (
+          // a plugin's page, or a printer's own web page, fills the space under the top bar, and scrolls itself
           <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
             <SectionPage section={nav.section} nav={nav} compare={compare} settings={settings} plugins={plugins} />
           </div>
@@ -246,6 +248,7 @@ function FarmhandApp() {
         </Modal>
       )}
     </div>
+    </OpenPrinterUiContext.Provider>
     </EnergyPricesContext.Provider>
   );
 }

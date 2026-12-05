@@ -65,7 +65,7 @@ export function MonitorSection({ order = [], hidden = [], onSave, maxZoom = 4, o
     const list = cams[p.id]?.webcams || [];
     // the printer's own web page (Mainsail or Fluidd, or PrusaLink), linked from the corner of its tiles
     const web = webUiOf(p);
-    const link = web && { ...web, printer: p.name };
+    const link = web && { ...web, printer: p.name, printerId: p.id };
     // the computer it runs on, named in the tiles' top right corner; a Prusa says nothing of its own, so it's "Prusa"
     const board = p.connectionType === "prusalink" ? prusaBoard(p) : cams[p.id]?.board || null;
     const print = progress[p.id] || null; // the print under way, shown beside the board

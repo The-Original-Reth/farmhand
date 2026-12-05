@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Cctv, BarChart3, CircleDollarSign, FolderKanban, Hammer, Layers, Palette, Printer, Puzzle, Settings, Zap } from "lucide-react";
+import { webUiOf } from "../printers/webUi.js";
+import { BarChart3, Cctv, CircleDollarSign, FolderKanban, Hammer, Layers, Palette, Printer, Puzzle, Settings, Zap } from "lucide-react";
 
 // The menu's sections, in menu order, each at its own address (/models, /printers…); the bare address is Models
 export const SECTIONS = [
@@ -109,13 +110,26 @@ export function useNavigation({ printers, sourceModels, bundles, projects, bundl
           : [{ label: SECTIONS.find((s) => s.key === section)?.label ?? pluginName(section.match(PLUGIN_SECTION)?.[1]) }];
   const setPath =
     section === "printers" ? setPrinterPath : section === "models" ? setModelPath : section === "projects" ? setProjectPath : () => {};
+  // A printer's own web page inside Farmhand (Mainsail, Fluidd, PrusaLink): a step under the printer on the Printers
+  // page, Printers / VT 1190 / Mainsail. Like every step into a section it isn't in the address (that stays /printers).
+  const openPrinterUi = (printerId) => {
+    leave.current("printers");
+    setSection("printers");
+    setPrinterPath([...PRINTERS_TOP, { printerId }, { printerId, webUi: true }]);
+    if (window.location.pathname !== "/printers") window.history.pushState(null, "", "/printers");
+  };
+  // the page fills the space under the top bar, with no margin round it and scrolling itself (a printer's web page)
+  const fillsPage = section === "printers" && !!printerPathSafe[printerPathSafe.length - 1]?.webUi;
+
   // the breadcrumb: each step's name (a printer's, a 3MF's, a project's or a model's for the steps into a section)
   const crumbs = () =>
     path.map((seg) => {
       if (seg.label) return seg.label;
       if (section === "printers") {
         if (seg.bundleId) return bundleTitle(bundles.find((b) => b.id === seg.bundleId));
-        return printers.find((p) => p.id === seg.printerId).name;
+        const printer = printers.find((p) => p.id === seg.printerId);
+        if (seg.webUi) return webUiOf(printer)?.name || "Web page";
+        return printer.name;
       }
       if (section === "projects") return projects.find((p) => p.id === seg.projectId).name;
       return sourceModels.find((m) => m.id === seg.modelId).name;
@@ -125,6 +139,8 @@ export function useNavigation({ printers, sourceModels, bundles, projects, bundl
     section,
     goTo,
     open,
+    openPrinterUi,
+    fillsPage,
     crumbs,
     jumpTo: (i) => setPath(path.slice(0, i + 1)), // a breadcrumb clicked: back up to that step
     printers: { path: printerPathSafe, setPath: setPrinterPath },
