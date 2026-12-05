@@ -12,6 +12,7 @@ behaviour changes, since past commits do.
 
 ```bash
 docker compose up --build                 # everything: web :3636, API :4545 (/docs), Postgres :2727
+sudo sh update.sh                         # installs/updates: git pull, then pulls the GHCR images of this commit
 docker compose exec api python -m app.seed  # load sample farm (needs files in backend/seed_data/)
 
 cd backend && python -m pytest -q         # backend tests (in-memory SQLite, no Postgres needed)
@@ -26,6 +27,11 @@ cd frontend && npm run check:mock         # the mock answers every real route (m
 cd backend && python -m app.api_routes    # after adding/changing a route: rewrite mock/api-routes.json
 cd frontend && npm run export:palettes    # after changing a palette: the backend's copy plugins are given
 ```
+
+Images: `.github/workflows/images.yml` publishes `ghcr.io/the-original-reth/farmhand-api` and `farmhand-web`
+(amd64 + arm64) on each push to main after `tests.yml` (called from it) passes, tagged `sha-<7>`, `main`, `latest`;
+`update.sh` writes `FARMHAND_TAG=sha-<7>` of the checkout to `.env` and builds locally when that tag isn't published.
+Keep `backend/Dockerfile`'s packages and `requirements.txt` installable on arm64 (gmsh is amd64-only, by a marker).
 
 Some backend tests are POSIX-only (`posix_only` marker in `tests/conftest.py`) and parser tests skip when the
 real sample 3MFs aren't present.

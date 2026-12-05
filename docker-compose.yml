@@ -18,7 +18,14 @@ services:
       timeout: 5s
       retries: 10
 
+  # api and web: the images published for this commit on GitHub (.github/workflows/images.yml, amd64 and arm64).
+  # FARMHAND_TAG is the commit's tag, which update.sh writes to .env after each git pull, so the images always match
+  # this checkout; without it (a plain `docker compose up -d` before update.sh ever ran) it's main's newest, `latest`.
+  # `build:` stays so they can be built here instead: `docker compose up -d --build` builds from this folder (a change
+  # of your own, or a commit whose images aren't published yet), under the same name, and update.sh does that by
+  # itself when it can't pull them.
   api:
+    image: ghcr.io/the-original-reth/farmhand-api:${FARMHAND_TAG:-latest}
     build: ./backend
     restart: unless-stopped
     networks:
@@ -53,6 +60,7 @@ services:
       - storage_data:/data/storage
 
   web:
+    image: ghcr.io/the-original-reth/farmhand-web:${FARMHAND_TAG:-latest}
     build:
       context: ./frontend
       # No VITE_API_BASE passed here on purpose — the frontend detects the

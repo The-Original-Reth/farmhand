@@ -4,7 +4,9 @@ WORKDIR /app
 
 # Client tools so Farmhand can mount NAS shares itself (Storage page): mount.cifs for SMB, mount.nfs for NFS.
 # And the libraries gmsh needs to load (it draws a project's STEP / IGES previews; it never opens a window). On ARM
-# there's no gmsh to install (see requirements.txt), and these are just unused.
+# there's no gmsh to install (see requirements.txt), and these are just unused. Every package here, and a wheel for
+# every requirement, exists for both linux/amd64 and linux/arm64, which the published images are built for
+# (.github/workflows/images.yml).
 # openssh-client: ssh / scp to a printer's Pi, for what Moonraker won't do over HTTP (copying its database file into
 # backups and back, writing mainsail.cfg where it really is): see app/services/printer_ssh.py.
 # No ffmpeg: sending the stream to YouTube or Twitch is the stream plugins' job, in their own containers. The fonts are
