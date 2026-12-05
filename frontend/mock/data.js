@@ -52,6 +52,8 @@ export function buildFarm() {
     {
       id: 1, name: "VT 1190", kind: "Voron Trident (Klipper / Moonraker)", wired_ip: "10.0.6.21", wireless_ip: null,
       decommissioned: false, created_at: iso(NOW - 420 * DAY),
+      // its own web page, a stand-in served by the mockup (mock/printerPages.js): one that may be shown inside Farmhand
+      webPage: "/mock-printer-page/ok/Mainsail/",
       moonraker: { reachable: true, klippy_state: "ready", version: "v0.9.3-mock", meterSensor: "powermeter", idleKwhPerDay: 0.55 },
       notes: "Nozzle: 0.4 hardened steel (swapped 2026-08).\nBed: textured PEI, re-leveled after moving to rack 2.\nKeep the door closed for ABS.",
       serviceHoursSince: 812, serviceHistory: [{ hoursAgoDays: 190, hours: 1512, note: "Belts replaced, rails cleaned and oiled" }],
@@ -61,6 +63,7 @@ export function buildFarm() {
       id: 2, name: "V2 BOG", kind: "Voron 2.4 (Klipper / Moonraker)", wired_ip: "192.168.10.123", wireless_ip: null,
       decommissioned: false, created_at: iso(NOW - 600 * DAY),
       webUi: "Fluidd", // the web page it serves (the others run Mainsail)
+      webPage: "/mock-printer-page/refuses/Fluidd/", // and it refuses to be shown inside another page
       moonraker: { reachable: true, klippy_state: "ready", version: "v0.10.0-31-mock", meterSensor: "powermeter", idleKwhPerDay: 0.7 },
       notes: "",
       serviceHoursSince: 1533, serviceHistory: [],
@@ -69,6 +72,7 @@ export function buildFarm() {
     {
       id: 3, name: "MK4 Shelf", kind: "Prusa MK4 (Klipper)", wired_ip: null, wireless_ip: "10.0.6.40",
       decommissioned: false, created_at: iso(NOW - 200 * DAY),
+      webPage: "/mock-printer-page/silent/Mainsail/", // off: its web page never answers
       moonraker: { reachable: false, error: "Moonraker at http://10.0.6.40:7125 didn't answer in time. Is the printer on?", error_kind: "unreachable", meterSensor: null },
       notes: "Wi-Fi only, sits on the top shelf.",
       serviceHoursSince: 240, serviceHistory: [], serviceNotes: "",
@@ -79,6 +83,7 @@ export function buildFarm() {
       moonraker: null,
       // reached through PrusaLink: no history of its own, so its prints are the ones Farmhand recorded
       prusalink: { reachable: true, firmware: "6.2.0", username: "maker", hasPassword: true, url: null },
+      webPage: "/mock-printer-page/ok/PrusaLink/",
       cameraAddress: "10.0.6.46", // its Buddy3D
       notes: "Enclosed. PETG and ASA live here.",
       serviceHoursSince: 610, serviceHistory: [], serviceNotes: "",

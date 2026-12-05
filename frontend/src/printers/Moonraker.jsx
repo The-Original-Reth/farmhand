@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { c } from "../theme.js";
 import { foldHeading, headerButton, panelBox, uiText } from "../styles.js";
 import { errorText, getMoonrakerStatus, getPrintStats, syncPrinterHistory } from "../api.js";
@@ -8,7 +8,7 @@ import { SectionToggle, StatTile } from "../components/common/ui.jsx";
 import { fmtDuration, fmtMetres, fmtWhen } from "../lib/format.js";
 import { ArchiveSummary, ConnectionLine, useLiveStatus } from "./connectionCard.jsx";
 import { JobProgress } from "./JobProgress.jsx";
-import { klipperUi } from "./webUi.js";
+import { WebUiButton } from "./PrinterWebUi.jsx";
 
 const MOONRAKER_LOOK_MS = 10000; // how often the open printer page looks at the printer (connection and the print running)
 
@@ -104,7 +104,6 @@ export function MoonrakerCard({ printer, mr, summary, open = true, onToggle }) {
     }
   }
   const lastSync = stats?.last_sync_at || status?.last_sync_at;
-  const ui = status?.web_ui || klipperUi(printer); // Mainsail or Fluidd, as found on the printer (the status is newest)
   const lastSyncError = syncError || stats?.last_sync_error;
 
   return (
@@ -118,12 +117,8 @@ export function MoonrakerCard({ printer, mr, summary, open = true, onToggle }) {
         </div>
         {open && (
         <div style={{ display: "flex", gap: 8 }}>
-          {printer.mainsailUrl && (
-            <a data-testid={`open-${ui.toLowerCase()}`} href={printer.mainsailUrl} target="_blank" rel="noreferrer" style={headerButton()} title={printer.mainsailUrl}>
-              <ExternalLink size={12} />
-              Open {ui}
-            </a>
-          )}
+          {/* Mainsail or Fluidd: inside Farmhand, or in a new window */}
+          <WebUiButton printer={printer} orDash={false} />
           <button
             data-testid="moonraker-sync"
             onClick={mr.sync}
