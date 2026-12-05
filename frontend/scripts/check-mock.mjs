@@ -14,6 +14,7 @@ import { filesRoutes } from "../mock/routes/files.js";
 import { pluginsRoutes } from "../mock/routes/plugins.js";
 import { backupsRoutes } from "../mock/routes/backups.js";
 import { streamControlRoutes } from "../mock/routes/streamControl.js";
+import { statsRoutes } from "../mock/routes/stats.js";
 
 // Real routes the mock leaves out on purpose (the page never calls them, or needs a real file or a plugin)
 const NOT_IN_MOCK = {
@@ -34,7 +35,7 @@ const MOCK_ONLY = {
 };
 
 const ctx = createCore();
-for (const add of [projectsRoutes, printersRoutes, libraryRoutes, printingRoutes, settingsRoutes, filesRoutes, pluginsRoutes, streamControlRoutes, backupsRoutes]) Object.assign(ctx, add(ctx));
+for (const add of [projectsRoutes, printersRoutes, libraryRoutes, printingRoutes, statsRoutes, settingsRoutes, filesRoutes, pluginsRoutes, streamControlRoutes, backupsRoutes]) Object.assign(ctx, add(ctx));
 const { routes, fileRoutes, downloadRoutes } = ctx;
 // the project file view server.js answers itself
 const VIEW = /^\/projects\/(\d+)\/(doc|cad|stl|threemf)\/(\d+)\/versions\/(\d+)\/view$/;

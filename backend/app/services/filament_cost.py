@@ -81,6 +81,24 @@ def name_index(rows) -> tuple[dict[int, dict[str, list[int]]], dict[int, dict[st
     return exact, by_base
 
 
+def matching_files(jobs: list[PrintJob], rows) -> dict[int, list[int] | None]:
+    """
+    {job id: the ids of the 3MF files a printed file's name belongs to, or None}, from (id, 3MF file name, printer id)
+    rows, matched as the top of this file says (on the print's own printer only). For the Statistics page, which
+    counts prints by model and project the same way the filament is costed.
+    """
+    exact, by_base = name_index(rows)
+    return {
+        j.id: _match(_stem(j.filename), exact.get(j.printer_id, {}), by_base.get(j.printer_id, {})) if _stem(j.filename) else None
+        for j in jobs
+    }
+
+
+def pick_version(versions: list, started: dt.datetime | None):
+    """Of a print's matching 3MF versions (anything with an uploaded_at), the one it was printed from: see _pick."""
+    return _pick(versions, started)
+
+
 ESTIMATE = "filament_estimate"  # in a print's metadata: what prusalink/filament_estimate.py found for it
 
 

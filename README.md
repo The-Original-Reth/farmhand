@@ -404,6 +404,9 @@ schedule (see "Stream control")
 
 **Farm cost** — what the farm costs to run: filament and electricity, in total and per printer (see "Farm cost")
 
+**Statistics** — what the printers did, week by week or month by month: utilization, how prints ended, printing time,
+filament, and the most printed models and projects (see "Statistics")
+
 **Tools** — a list of websites you use around the farm, each opening in a new tab. **Add** puts a new one at the end
 (an address without `https://` gets it added); each line has **Edit** and **Delete** at its end, and its handle on
 the left drags it to another place. Each change is saved at once. The list is kept on the server
@@ -869,6 +872,36 @@ a month or year with the **‹ ›** arrows or the list):
   ended while it was off is saved once it's back; and only while the model folder is available, so nothing is
   written to the local disk under a network share that isn't mounted (the page says so, and it's tried again the
   next hour). Months end in the farm's time zone, which the browser tells the server.
+
+## Statistics
+
+**Statistics** (in the sidebar, after Farm cost) adds up Farmhand's copy of the print histories for the last 12
+weeks (**By week**, Monday to Sunday) or 12 months (**By month**), in the browser's time zone. It records nothing new:
+it's worked out from the prints Farmhand already keeps.
+- Tiles: **prints started**, the share **completed**, **printing time**, **utilization**, and the **filament** used
+  (length, and weight where it's known).
+- **Prints by outcome**: a bar per week or month, stacked as completed, failed (hatched), cancelled, outcome not
+  known (an outline) and still printing, in the week or month each print started. Hover a bar for its figures.
+- **The farm's utilization**: printing time (pauses left out) as a share of every active printer's time. A print
+  that runs across the end of a week or month is shared between them; the current one counts the time gone so far.
+- **By printer**: each printer's utilization in every period (small bars), then its utilization, printing time,
+  prints and completed / failed / cancelled rates.
+- **Most printed models** and **projects** (the top 10).
+- **Click a bar** to look at only that week or month: the tiles, the printer table and the most printed lists follow
+  it (click it again, or **Show all**, to go back).
+
+What it can't know, it says rather than guesses:
+- Rates are out of the prints that ended as completed, failed or cancelled. Failed covers errors and Klipper shutting
+  down or losing the printer. Prints still going, and PrusaLink prints whose outcome Farmhand couldn't tell, are counted
+  but left out of the rates.
+- Filament weight is worked out as in the print history (see "Farm cost"). The page says how many prints have no
+  known weight, how many have no filament recorded at all (a Prusa printer with nothing to estimate it from), and how
+  many are the slicer's estimate (**≈**).
+- A print has no link to the file it came from, so it's matched to a 3MF **on the same printer** by name, the same way
+  its filament is costed. A 3MF in Models counts for every model it was sliced from (a plate of several models counts
+  once for each) and every project that uses it; a 3MF kept only in a project counts for that project. The page says
+  how many prints matched no 3MF, and how many matched one with no model or no project.
+- Retired printers aren't counted, as on Farm cost.
 
 ## Appearance and settings
 
