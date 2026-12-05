@@ -52,8 +52,9 @@ export function createCore() {
   const syncedTotals = (p) => p.prusalink ? { ...totalsFor(p), ...(p.statusFrom ? { total_filament_used: 238900, filament_counter: true } : { total_filament_used: null }) } : (p.moonraker && (p.moonraker.reachable || synced(p).last_sync_at || farm.jobs[p.id]) ? totalsFor(p) : null);
   const ipOf = (p) => p.wired_ip || p.wireless_ip; // wired preferred
   const moonrakerUrl = (p) => p.moonraker_url_override || (ipOf(p) ? `http://${ipOf(p)}:7125` : null);
-  const mainsailUrl = (p) => { const u = moonrakerUrl(p); return u ? `http://${new URL(u).hostname}/` : null; };
-  const prusalinkUrl = (p) => !p.prusalink ? null : p.prusalink.url || (ipOf(p) ? `http://${ipOf(p)}` : null);
+  // (a sample printer's webPage, data.js, is the mockup's stand-in for its page: mock/printerPages.js)
+  const mainsailUrl = (p) => { const u = moonrakerUrl(p); return u ? p.webPage || `http://${new URL(u).hostname}/` : null; };
+  const prusalinkUrl = (p) => !p.prusalink ? null : p.prusalink.url || p.webPage || (ipOf(p) ? `http://${ipOf(p)}` : null);
 
   const service = (p) => {
     const notes = { notes: p.serviceNotes || "", notes_revision: p.serviceNotesRevision ?? 0, notes_updated_at: p.serviceNotesUpdatedAt ?? null };

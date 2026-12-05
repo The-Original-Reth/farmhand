@@ -14,6 +14,7 @@ import { filesRoutes } from "./routes/files.js";
 import { pluginsRoutes } from "./routes/plugins.js";
 import { backupsRoutes } from "./routes/backups.js";
 import { streamControlRoutes } from "./routes/streamControl.js";
+import { printerPageRequest } from "./printerPages.js";
 
 export function mockApi() {
   const ctx = createCore();
@@ -27,6 +28,10 @@ export function mockApi() {
       // a plugin's page, as nginx passes /plugins/<id>/ on in the real Farmhand (the bare /plugins is the Plugins page)
       server.middlewares.use((req, res, next) => {
         if (!/^\/plugins\/[^/]/.test(req.url) || !pluginPageRequest(req, res)) next();
+      });
+      // the sample printers' own web pages (Mainsail, Fluidd, PrusaLink), to be shown inside Farmhand (printerPages.js)
+      server.middlewares.use((req, res, next) => {
+        if (!printerPageRequest(req, res)) next();
       });
       server.middlewares.use(PREFIX, async (req, res) => {
         const url = new URL(req.url, "http://mock");

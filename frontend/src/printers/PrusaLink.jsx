@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, Upload } from "lucide-react";
+import { Upload } from "lucide-react";
 import { c } from "../theme.js";
 import { foldHeading, headerButton, panelBox, uiText } from "../styles.js";
 import { errorText, getPrintStats, getPrusaLinkStatus, sendPrint } from "../api.js";
@@ -10,6 +10,7 @@ import { fmtDuration, fmtMetres, formatBytes } from "../lib/format.js";
 import { ArchiveSummary, ConnectionLine, useLiveStatus } from "./connectionCard.jsx";
 import { JobProgress } from "./JobProgress.jsx";
 import { prusaVia } from "./webUi.js";
+import { WebUiButton } from "./PrinterWebUi.jsx";
 
 // ---- a PrusaLink printer (Prusa Core One, MK4, XL...) ----
 const PRUSALINK_LOOK_MS = 10000; // how often the open printer page looks at the printer
@@ -117,18 +118,8 @@ export function PrusaLinkCard({ printer, pl, summary, onPrinterChanged, open = t
         </div>
         {open && (
         <div style={{ display: "flex", gap: 8 }}>
-          {reporter?.link && (
-            <a data-testid="open-status-source" href={reporter.link} target="_blank" rel="noreferrer" style={headerButton()} title={reporter.link}>
-              <ExternalLink size={12} />
-              Open in {reporter.name}
-            </a>
-          )}
-          {printer.prusalinkUrl && !printer.statusFrom && (
-            <a data-testid="open-prusalink" href={printer.prusalinkUrl} target="_blank" rel="noreferrer" style={headerButton()} title={printer.prusalinkUrl}>
-              <ExternalLink size={12} />
-              Open PrusaLink
-            </a>
-          )}
+          {/* PrusaLink, or its page on Prusa Connect when connected through that: inside Farmhand, or in a new window */}
+          <WebUiButton printer={printer} orDash={false} />
           <input
             ref={fileInput}
             type="file"

@@ -357,8 +357,8 @@ files, BOM, 3MF files, Printers), each folding away with the arrow by its headin
     first, since printing starts straight away, and is refused while the printer is busy). A project-only 3MF's
     G-code is kept next to it in the project files folder.
 - **Printers** lists the printers the project uses (brought by its 3MFs, or **Add printer**), each with how many of
-  the project's 3MFs are for it, **Open** (its page), **Mainsail** or **Fluidd** (or **PrusaLink** for a Prusa: its own page in a
-  new tab) and **Remove**, which asks first (the printer and the 3MFs for it stay). Deleting a printer
+  the project's 3MFs are for it, **Open** (its page), **Mainsail** or **Fluidd** (or **PrusaLink** for a Prusa: its own page, inside
+  Farmhand, with the arrow beside it for a new window) and **Remove**, which asks first (the printer and the 3MFs for it stay). Deleting a printer
   takes it out of every project.
 - **BOM** (bill of materials): the parts the project needs that aren't printed, each with its name, have / need, a link
   to buy it (a **Buy** button that opens it in a new tab; `https://` is added if it's left off) and notes. Beside the
@@ -379,7 +379,8 @@ files, BOM, 3MF files, Printers), each folding away with the arrow by its headin
 - Sortable by name, type, wired IP or wireless IP (remembered); add, edit and decommission. A decommissioned printer
   can be deleted (**Delete** on its page) once it has no 3MF files left; its print history, notes and maintenance go
   with it
-- A **Mainsail**, **Fluidd** or **PrusaLink** button on each, opening the printer's own page in a new tab
+- A **Mainsail**, **Fluidd** or **PrusaLink** button on each, showing the printer's own page inside Farmhand, and an arrow
+  beside it opening it in a new window
 - Each printer page: its details and notes, then its **Moonraker** (or **PrusaLink**), **Energy** and **Maintenance**
   sections, its 3MF files (with a search), its print history and its config **Backups** — each folds away
 - **Moonraker (Klipper)**: connection, lifetime statistics, print history, energy, maintenance shared with
@@ -476,7 +477,8 @@ entry on the page at once, on both the model page and the printer page.
 
 The **Printers** list sorts by **Name**, **Type**, **Wired IP** or **Wireless IP**: click a heading's arrow, and
 again to reverse it (IPs sort as numbers; printers without that IP go last). The choice is remembered in this
-browser. Its **Mainsail**, **Fluidd** or **PrusaLink** button opens the printer's own page in a new tab. A printer with notes
+browser. Its **Mainsail**, **Fluidd** or **PrusaLink** button shows the printer's own page inside Farmhand (see "A printer's
+own page inside Farmhand" below), and the arrow beside it opens it in a new window. A printer with notes
 has a note icon, and one whose 1500-hour service is due says so. Each printer page has its details
 and notes, then sections that each fold away: **Moonraker** (or **PrusaLink** for a Prusa; folded, it still shows
 whether the printer is connected or printing), **Energy** (Moonraker printers only) and **Maintenance** (folded, it
@@ -540,10 +542,33 @@ API keys and passwords are stored as-is (they're needed for every call). A print
 copy on the NAS, so keep that folder private; a share's password never is. A saved PrusaLink password is sent to the
 browser only when **Show** asks for it; a Moonraker API key never is.
 
+### A printer's own page inside Farmhand
+
+The **Mainsail**, **Fluidd** or **PrusaLink** button (on the Printers list, a printer's page and its Moonraker or
+PrusaLink section, a project's printers, and a camera's corner on **Monitor**) shows the printer's own web page inside
+Farmhand, filling the page under the top bar: the path reads *Printers / VT 1190 / Mainsail*, and clicking the
+printer's name goes back to its page. A printer connected through Prusa Connect shows its page there instead. Above it
+are the page's address, **Reload**, and **Open in new window**, which is always there; the arrow beside each button
+opens it in a new window straight away.
+
+When it can't be shown there:
+- **The printer refuses to be shown inside another page** (its web server sends X-Frame-Options or a Content Security
+  Policy saying so): the browser shows its own error, or nothing, in the frame. The browser doesn't tell Farmhand
+  when this happens, so the line above the frame always says to use **Open in new window** if the page stays blank or
+  shows an error.
+- **It doesn't load** (the printer is off or starting up, or not on this network): after 20 seconds the page says so,
+  with **Open in new window** and **Try again**. If something comes back later
+  (the printer's page, or the browser's own page saying it can't reach it: Farmhand can't tell which), **Show what
+  came back** shows it.
+- **Farmhand is open over https:// and the printer is on plain http://** (behind a reverse proxy with a certificate,
+  for example): browsers refuse to show a plain page inside a secure one, so Farmhand says so straight away and offers
+  **Open in new window** instead. Open Farmhand over http:// on the LAN, or give the printer an https:// address, to
+  see it inside.
+
 ### Moonraker (Klipper) printers
 
-- **Moonraker:** whether Klipper is ready, the printer's lifetime totals, and **Open
-  Mainsail**. **Sync now** copies the latest print history; Farmhand also syncs every printer by itself every
+- **Moonraker:** whether Klipper is ready, the printer's lifetime totals, and **Mainsail** (or **Fluidd**: inside
+  Farmhand, or in a new window with the arrow). **Sync now** copies the latest print history; Farmhand also syncs every printer by itself every
   15 minutes, so nobody has to open its page.
 - **The print running now:** while the printer is printing or paused, its file, a progress bar, the time
   printed and the time left, as Mainsail shows them (progress through the file; time left estimated from it). The
@@ -673,8 +698,8 @@ list is checked again every five minutes while the page is open.
 - **Picture-in-picture:** the button in a camera's top left corner floats it in a small window that stays on top
   of every other window, for any kind of camera; its tile says so while it's out there. Click the button again,
   or close the small window, to bring it back. Chrome and Edge only (Firefox and Safari don't show the button).
-- **Mainsail / Fluidd / PrusaLink:** the link in a camera's bottom right corner opens its printer's own web page in a
-  new tab: Mainsail or Fluidd, or PrusaLink for a Prusa reached that way. The bottom left corner names the printer as it's named
+- **Mainsail / Fluidd / PrusaLink:** the button in a camera's bottom right corner shows its printer's own web page
+  inside Farmhand, and the arrow beside it opens it in a new window: Mainsail or Fluidd, or PrusaLink for a Prusa reached that way. The bottom left corner names the printer as it's named
   in Printers.
 - **Resync** asks every printer for its cameras again and connects to each anew: for a frozen picture, or after
   changing a camera in Mainsail.
@@ -1206,7 +1231,7 @@ beside Mainsail and PrusaLink, when adding or editing a printer. A printer conne
 Prusa Connect (its page, Monitor, plugins' events and the print history Farmhand records), its prints are sent through
 Prusa Connect, which starts them. Its PrusaLink is asked for one thing only, given its password: reading the start of
 each printed file (read only) for the filament price the slicer wrote, so its prints are costed as Mainsail's are (a
-print sent from Farmhand is read from Farmhand's own copy). Its page has **Open in Prusa Connect**,
+print sent from Farmhand is read from Farmhand's own copy). Its page has a **Prusa Connect** button (its page there, inside Farmhand or in a new window),
 and shows what PrusaLink never said: the loaded material, the nozzle, the chamber temperature, fans, speed and flow,
 and any message on the printer's screen. A print it sees start has its filament measured by the printer instead of
 estimated from the slicer, notes the material loaded, and is weighed from that material when its 3MF isn't in Farmhand
@@ -1284,7 +1309,10 @@ npm run mock
 Opens **http://localhost:3637**: the real web interface, running on a built-in sample farm (printers including
 a Core One, models, 3MF files with versions and G-code, print history, energy, maintenance, notes). No backend,
 database or Docker is needed, and changes to the code show up live. Changes you make in the page (notes, stars,
-maintenance…) last until the mockup restarts; **Reset sample data** (in the sidebar) starts afresh. Things that
+maintenance…) last until the mockup restarts; **Reset sample data** (in the sidebar) starts afresh. The sample
+printers' own web pages are stand-ins the mockup serves (`frontend/mock/printerPages.js`): VT 1190's Mainsail and the
+Core One's PrusaLink show inside Farmhand, V2 BOG's Fluidd refuses to be shown inside another page, and MK4 Shelf's
+never answers. Things that
 need real files or hardware (uploading, mounting a NAS) answer "not available in the mockup". The fake backend
 lives in `frontend/mock/` and is never part of a build or the Docker image. `npm run check:mock` checks it answers
 every route the real API has (listed in `frontend/mock/api-routes.json`, which `python -m app.api_routes` in

@@ -19,7 +19,7 @@ import { MaintenanceSection } from "./Maintenance.jsx";
 import { MoonrakerCard, useMoonraker } from "./Moonraker.jsx";
 import { PrintHistory } from "./PrintHistory.jsx";
 import { ConfigBackupsSection } from "./ConfigBackups.jsx";
-import { WebUiButton } from "./PrinterList.jsx";
+import { WebUiButton } from "./PrinterWebUi.jsx";
 import { EditPrinterForm } from "./PrinterForms.jsx";
 import { PrusaLinkCard, usePrusaLink } from "./PrusaLink.jsx";
 import { SubPrinters, usesSubPrinter } from "./SubPrinters.jsx";
