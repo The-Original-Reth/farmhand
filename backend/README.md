@@ -147,7 +147,7 @@ Postgres instance running.
 | POST | `/projects/{id}/threemf` | Upload a 3MF to the project only (multipart `file`, optional `printer_id` and `note`), as version 1 in `.../{project}/threemf/{file}/v1/`; its printer comes into the project. (One also put in Models is uploaded with `POST /bundles`, then used with `PUT .../bundles/{id}`.) **422** for another kind of file; **404** for a printer that isn't there |
 | POST | `/projects/{id}/{doc\|cad\|stl\|threemf}/{file_id}/versions` | A newer version of one of its own files (multipart `file`, optional `note`); every version is kept |
 | GET | `/projects/{id}/{doc\|cad\|stl\|threemf}/{file_id}/versions/{v}/download` | Download one version |
-| GET | `/projects/{id}/{doc\|cad\|stl\|threemf}/{file_id}/versions/{v}/view` | The same file to open in the browser (`inline`, its own type; sandboxed so a web page or SVG can't run anything) |
+| GET | `/projects/{id}/{doc\|cad\|stl\|threemf}/{file_id}/versions/{v}/view` | The same file to open in the browser (`inline`, its own type; sandboxed so a web page or SVG can't run anything). A picture (PNG, JPG, GIF, WebP, BMP, AVIF, SVG) is always sent as its picture type, and with `?r=<revision>` may be kept by the browser for good |
 | GET | `/projects/{id}/{doc\|cad\|stl\|threemf}/{file_id}/versions/{v}/preview` | Its preview (PNG); **404** when it has none |
 | DELETE | `/projects/{id}/{doc\|cad\|stl\|threemf}/{file_id}/versions/{v}?confirm=true` | Delete one version's file; the last one takes the file with it. Answers the project |
 | DELETE | `/projects/{id}/{doc\|cad\|stl\|threemf}/{file_id}?confirm=true` | Delete one of its own files with every version. Answers the project |

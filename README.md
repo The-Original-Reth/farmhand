@@ -307,9 +307,18 @@ files, BOM, 3MF files, Printers), each folding away with the arrow by its headin
 - **Documents**: **Upload document** takes any file at all (a quote, drawings, instructions, photos, a
   spreadsheet...), one or several at once (each its own document, all with the same notes). Like CAD files, each keeps every version (**New version**, older ones behind the down
   arrow, each with its own notes), each can be downloaded or deleted, and they're deleted with the project. Documents
-  are listed as text, without a preview. Clicking a document's name (or a version's file name) opens
+  other than pictures are listed as text, without a preview. Clicking a document's name (or a version's file name) opens
   it in a new tab: a PDF, picture or text file shows in the browser, anything else downloads. A web page or SVG opened
   that way is shown sandboxed, so nothing in it runs. They're kept in `<project files>/<project number>/docs/`.
+- **Pictures among the documents** (PNG, JPG, GIF, WebP, BMP, AVIF, SVG) show a small picture at the start of their
+  line. Clicking it, or the name, shows the picture large over the page, with its name, **Download** and a close
+  button; with several pictures, the arrows (or the arrow keys, or a swipe on a phone) go through the project's
+  pictures. Esc or a click outside the picture closes it. The list only fetches the small preview Farmhand saved
+  beside each picture when it was uploaded or scanned (256 px), so a project full of big photos on a slow NAS stays
+  quick; the full picture is fetched when it's opened, and the browser keeps it after that. An SVG is shown as itself
+  (it has no saved preview), always as a picture, so nothing in it runs. A picture whose file is missing, or whose
+  share isn't reachable, keeps its normal line, with *can't show the picture* on it. Ctrl-click still opens it in a
+  new tab.
 - **CAD files**: **Upload CAD** takes a CAD file of any kind (Fusion, STEP, IGES, SolidWorks, OpenSCAD...), with an
   optional note on what it is. Each CAD file keeps every version, like a 3MF: **New version** adds the next one, named
   `Bracket ver 1.f3d`, `Bracket ver 2.f3d`... (a "ver N" the uploaded name already has is replaced). The newest

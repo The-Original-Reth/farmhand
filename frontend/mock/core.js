@@ -158,7 +158,7 @@ export function createCore() {
   const projectsDefault = () =>
     farm.storage.stl.startsWith("/data/storage/") ? "/data/storage/projects" : farm.storage.stl.replace(/\/[^/]*$/, "") + "/Projects";
   const capability = { ok: true, smb: true, nfs: true, message: null, smb_message: null, nfs_message: null };
-  const png = (slug) => (slug ? readFileSync(join(FIXTURES, "thumbs", `${slug.startsWith("stl-") ? slug : `3mf-${slug}`}.png`)) : null);
+  const png = (slug) => (slug ? readFileSync(join(FIXTURES, "thumbs", `${/^(stl|pic)-/.test(slug) ? slug : `3mf-${slug}`}.png`)) : null);
   // a fresh sample farm, e.g. after trying deletes (the same object: every part keeps using it)
   const resetFarm = () => {
     for (const key of Object.keys(farm)) delete farm[key];

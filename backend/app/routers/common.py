@@ -21,6 +21,11 @@ CONFIRM_DELETE = "Deleting is permanent — pass confirm=true to proceed"
 SVG_HEADERS = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
                "X-Content-Type-Options": "nosniff"}
 
+# The pictures a browser shows by itself, by file ending: a project document of one of these is shown as a picture
+# (src/projects/pictures.js has the same list)
+PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+                 ".webp": "image/webp", ".bmp": "image/bmp", ".avif": "image/avif", ".svg": "image/svg+xml"}
+
 
 def stream_picture_response(path) -> Response:
     """A picture of Stream control's stream folder (for its page, and the stream plugins through the plugin API)."""

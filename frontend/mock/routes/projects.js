@@ -23,7 +23,7 @@ export function projectsRoutes(ctx) {
       id: f.id, name: f.versions[0].filename, created_at: f.created_at,
       // every key always there, null where it doesn't apply, as the real schema sends them
       printer_id: f.printer_id ?? null, need: f.need ?? null, have: f.have ?? null, component: f.component || null,
-      versions: f.versions.map(({ thumb, gcode, ...v }) => ({ ...v, has_preview: !!thumb, gcode_name: gcode || null })),
+      versions: f.versions.map(({ thumb, gcode, sample, gone, ...v }) => ({ ...v, has_preview: !!thumb, gcode_name: gcode || null })),
     }));
   const projectOut = (p) => ({
     id: p.id, name: p.name, created_at: p.created_at,

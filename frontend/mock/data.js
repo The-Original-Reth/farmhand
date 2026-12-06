@@ -359,7 +359,12 @@ export function buildFarm() {
             cadVersion(1, "Shop quote ver 1.pdf", 176_000, "First quote sent", 6, null),
           ],
         },
-        { id: 7, created_at: iso(NOW - 5 * DAY), versions: [cadVersion(1, "Shelf photo ver 1.jpg", 940_000, "Where the stand goes", 5, "stl-shark")] },
+        // pictures: shown in the list and the picture viewer (sample: the full picture in fixtures/pictures; gone: its
+        // file is missing, so it shows the picture's "can't be shown" note)
+        { id: 7, created_at: iso(NOW - 5 * DAY), versions: [{ ...cadVersion(1, "Shelf photo ver 1.jpg", 43_559, "Where the stand goes", 5, "pic-shelf-photo"), sample: "shelf-photo.jpg" }] },
+        { id: 8, created_at: iso(NOW - 4 * DAY), versions: [{ ...cadVersion(1, "Stand sketch ver 1.png", 7_130, "Measured on site", 4, "pic-stand-sketch"), sample: "stand-sketch.png" }] },
+        { id: 9, created_at: iso(NOW - 4 * DAY), versions: [cadVersion(1, "Shop logo ver 1.svg", 1_240, "For the stand's front", 4, null)] },
+        { id: 10, created_at: iso(NOW - 3 * DAY), versions: [{ ...cadVersion(1, "Old label ver 1.jpg", 2_310_000, null, 3, "pic-shelf-photo"), gone: true }] },
       ],
       cad_files: [
         {

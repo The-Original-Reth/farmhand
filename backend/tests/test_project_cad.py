@@ -196,6 +196,42 @@ def test_a_document_opens_in_the_browser_and_cant_run_scripts(api):
     assert api.get(f"/projects/{pid}/doc/{doc['id']}/versions/9/view").status_code == 404
 
 
+@pytest.mark.parametrize(
+    "name, kind", [("Photo.PNG", "image/png"), ("Photo.jpeg", "image/jpeg"), ("Spin.gif", "image/gif"),
+                   ("Shot.webp", "image/webp"), ("Scan.bmp", "image/bmp")],
+)
+def test_a_picture_document_is_shown_as_the_picture_it_is(api, name, kind):
+    pid = _project(api)
+    doc = api.post(f"/projects/{pid}/doc", files={"file": (name, io.BytesIO(b"picture bytes"))}).json()["doc_files"][0]
+    r = api.get(f"/projects/{pid}/doc/{doc['id']}/versions/1/view")
+    assert r.status_code == 200 and r.content == b"picture bytes"
+    assert r.headers["content-type"] == kind and r.headers["content-disposition"].startswith("inline")
+    assert r.headers["content-security-policy"] == "sandbox" and r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["cache-control"] == "no-cache"  # asked for plainly: checked each time
+    kept = api.get(f"/projects/{pid}/doc/{doc['id']}/versions/1/view", params={"r": "2026-12-06"})
+    assert kept.headers["cache-control"] == "public, max-age=31536000, immutable"  # asked for by revision: kept
+    assert api.get(f"/projects/{pid}/doc/{doc['id']}/versions/1/download").headers["content-disposition"].startswith("attachment")
+
+
+def test_an_svg_document_is_shown_as_a_picture_that_cant_run_scripts(api):
+    pid = _project(api)
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+    doc = api.post(f"/projects/{pid}/doc", files={"file": ("Logo.svg", io.BytesIO(svg))}).json()["doc_files"][0]
+    assert doc["versions"][0]["has_preview"] is False  # the page shows the SVG itself, in an <img>
+    r = api.get(f"/projects/{pid}/doc/{doc['id']}/versions/1/view")
+    assert r.headers["content-type"] == "image/svg+xml"
+    assert "default-src 'none'" in r.headers["content-security-policy"] and "sandbox" in r.headers["content-security-policy"]
+
+
+def test_a_picture_document_whose_file_is_gone_is_a_plain_answer(api):
+    pid = _project(api)
+    doc = api.post(f"/projects/{pid}/doc", files={"file": ("Photo.png", io.BytesIO(_png_bytes()))}).json()["doc_files"][0]
+    root = storage.effective_root("project")
+    os.remove(root / str(pid) / "docs" / str(doc["id"]) / "v1" / "Photo ver 1.png")
+    r = api.get(f"/projects/{pid}/doc/{doc['id']}/versions/1/view")
+    assert r.status_code == 404 and "isn't available right now" in r.json()["detail"]
+
+
 # ------------------------------------------------------------------ arranging
 
 
