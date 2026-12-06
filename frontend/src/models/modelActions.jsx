@@ -5,6 +5,7 @@ import { toolButton, uiText } from "../styles.js";
 import { addSourceModelVersion, deleteSourceModel } from "../api.js";
 import { useData } from "../data.jsx";
 import { useAction } from "../hooks/useAction.js";
+import { useUpload } from "../hooks/useUpload.js";
 
 import { ConfirmDialog, DeleteWarning, ModalActions } from "../components/common/dialogs.jsx";
 import { Dropzone, TextField } from "../components/common/fields.jsx";
@@ -72,12 +73,13 @@ export function AddModelFileForm({ model, isNewVersion = false, onClose }) {
   const [file, setFile] = useState(null);
   const [note, setNote] = useState("");
   const { busy: submitting, error: errorMsg, setError: setErrorMsg, run } = useAction();
+  const upload = useUpload();
 
   const handleSubmit = async () => {
     setErrorMsg(null);
     if (!file) return setErrorMsg("Choose an STL / OBJ / STEP file first.");
     await run(async () => {
-      await addSourceModelVersion({ modelId: model.id, file, note: note.trim() });
+      await upload.send([file], (t) => addSourceModelVersion({ modelId: model.id, file, note: note.trim() }, t));
       await refresh();
       onClose();
     });
@@ -98,7 +100,7 @@ export function AddModelFileForm({ model, isNewVersion = false, onClose }) {
         accept=".stl,.obj,.step,.stp"
       />
       <TextField label="What changed? (optional)" value={note} onChange={setNote} placeholder="e.g. thicker legs" />
-      <ModalActions onClose={onClose} onSubmit={handleSubmit} actionLabel={isNewVersion ? "Upload version" : "Add file"} submitting={submitting} errorMsg={errorMsg} />
+      <ModalActions onClose={onClose} onSubmit={handleSubmit} actionLabel={isNewVersion ? "Upload version" : "Add file"} submitting={submitting} errorMsg={errorMsg} upload={upload} />
     </>
   );
 }

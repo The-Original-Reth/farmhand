@@ -5,6 +5,7 @@ import { foldHeading, headerButton, panelBox, uiText } from "../styles.js";
 import { errorText, getPrintStats, getPrusaLinkStatus, sendPrint } from "../api.js";
 
 import { ConfirmDialog } from "../components/common/dialogs.jsx";
+import { useUpload } from "../hooks/useUpload.js";
 import { SectionToggle, StatTile } from "../components/common/ui.jsx";
 import { fmtDuration, fmtMetres, formatBytes } from "../lib/format.js";
 import { ArchiveSummary, ConnectionLine, useLiveStatus } from "./connectionCard.jsx";
@@ -87,6 +88,7 @@ export function PrusaLinkCard({ printer, pl, summary, onPrinterChanged, open = t
   const { status, stats } = pl;
   const [chosen, setChosen] = useState(null); // the file picked to send, waiting for the go-ahead
   const fileInput = useRef(null);
+  const upload = useUpload(); // the file on its way to the printer
   const totals = stats?.totals || status?.totals;
   const archive = stats?.archive;
   const job = status?.job;
@@ -203,8 +205,9 @@ export function PrusaLinkCard({ printer, pl, summary, onPrinterChanged, open = t
           confirmLabel="Send and print"
           tone="amber"
           onClose={() => setChosen(null)}
+          upload={upload}
           onConfirm={async () => {
-            await sendPrint(printer.id, chosen);
+            await upload.send([chosen], (t) => sendPrint(printer.id, chosen, t));
             await pl.look();
           }}
         >

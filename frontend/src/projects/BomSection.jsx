@@ -4,6 +4,7 @@ import { addProjectPart, deleteProjectPart, updateProjectPart, uploadBom } from 
 import { c, fs, ui } from "../theme.js";
 import { useData } from "../data.jsx";
 import { useAction } from "../hooks/useAction.js";
+import { useUpload } from "../hooks/useUpload.js";
 import { ConfirmDialog, Modal, ModalActions } from "../components/common/dialogs.jsx";
 import { Dropzone, TextField } from "../components/common/fields.jsx";
 import { TrashButton } from "../components/common/ui.jsx";
@@ -171,10 +172,11 @@ function BomUpload({ project, onClose }) {
   const [file, setFile] = useState(null);
   const [replace, setReplace] = useState(false);
   const { busy, error, setError, run } = useAction();
+  const upload = useUpload();
   const submit = () => {
     if (!file) return setError("Choose the BOM's CSV file.");
     run(async () => {
-      const r = await uploadBom({ projectId: project.id, file, replace });
+      const r = await upload.send([file], (t) => uploadBom({ projectId: project.id, file, replace }, t));
       putProject(r.project);
       onClose();
     });
@@ -198,7 +200,7 @@ function BomUpload({ project, onClose }) {
           {option(true, "Replace the BOM with it")}
         </div>
       )}
-      <ModalActions onClose={onClose} onSubmit={submit} actionLabel="Upload" submitting={busy} errorMsg={error} />
+      <ModalActions onClose={onClose} onSubmit={submit} actionLabel="Upload" submitting={busy} errorMsg={error} upload={upload} />
     </Modal>
   );
 }

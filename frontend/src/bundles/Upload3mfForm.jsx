@@ -10,6 +10,7 @@ import {
 } from "../api.js";
 import { useData } from "../data.jsx";
 import { useAction } from "../hooks/useAction.js";
+import { useUpload } from "../hooks/useUpload.js";
 
 import { SubPrinterChoice, subPrinterFields, useSubPrinterPick } from "./SubPrinterChoice.jsx";
 import { newestFirst } from "./versions.jsx";
@@ -31,6 +32,7 @@ export function Upload3mfForm({ presetModel, onClose, onUploaded }) {
   const [threemfFile, setThreemfFile] = useState(null);
   const [gcodeFile, setGcodeFile] = useState(null);
   const { busy: submitting, error: errorMsg, setError: setErrorMsg, run } = useAction();
+  const upload = useUpload(); // reading the dropped 3MF (it's sent to be read), then the upload itself
 
   // What the 3MF says about its own printer, from the backend (null until a file is dropped)
   const [inspecting, setInspecting] = useState(false);
@@ -78,11 +80,12 @@ export function Upload3mfForm({ presetModel, onClose, onUploaded }) {
     setInspection(null);
     setInspectError(null);
     setErrorMsg(null);
+    upload.cancel(); // an earlier file still being read: not needed now
     if (!file) return;
     const seq = ++inspectSeq.current; // ignore stale results if another file is dropped meanwhile
     setInspecting(true);
     try {
-      const result = await inspectThreemf(file);
+      const result = await upload.send([file], (t) => inspectThreemf(file, t));
       if (seq !== inspectSeq.current) return;
       setInspection(result);
       // Sensible default: create the file's printer if it has one, else pick an existing one
@@ -108,7 +111,9 @@ export function Upload3mfForm({ presetModel, onClose, onUploaded }) {
     if (versionTarget) {
       // A newer version of an existing entry: nothing new to create, the printer is already matched
       await run(async () => {
-        const out = await addBundleVersion({ bundleId: versionTarget.id, threemf: threemfFile, gcode: gcodeFile, subPrinter: subPrinterFields(sub.pick) });
+        const out = await upload.send([threemfFile, gcodeFile], (t) =>
+          addBundleVersion({ bundleId: versionTarget.id, threemf: threemfFile, gcode: gcodeFile, subPrinter: subPrinterFields(sub.pick) }, t),
+        );
         await onUploaded?.(out);
         await refresh();
         onClose();
@@ -124,14 +129,16 @@ export function Upload3mfForm({ presetModel, onClose, onUploaded }) {
       return setErrorMsg("Pick which printer this file belongs to.");
     }
 
-    await run(async () => {
+    await run(() => upload.batch([newStlFile && !presetModel && mode === "new" ? newStlFile : null, threemfFile, gcodeFile], async () => {
       let sourceModelIds;
       if (presetModel) {
         sourceModelIds = [presetModel.id];
       } else if (mode === "existing") {
         sourceModelIds = [Number(existingModelId)];
       } else {
-        const created = await createSourceModel({ name: newName.trim(), file: newStlFile || undefined });
+        const created = newStlFile
+          ? await upload.send([newStlFile], (t) => createSourceModel({ name: newName.trim(), file: newStlFile }, t))
+          : await createSourceModel({ name: newName.trim() });
         sourceModelIds = [created.id];
         // If a later step fails, a retry should reuse this folder, not create a second one
         await refresh();
@@ -158,11 +165,13 @@ export function Upload3mfForm({ presetModel, onClose, onUploaded }) {
         printerId = Number(existingPrinterId);
       }
 
-      const out = await createBundle({ sourceModelIds, threemf: threemfFile, gcode: gcodeFile, printerId, subPrinter: subPrinterFields(sub.pick) });
+      const out = await upload.send([threemfFile, gcodeFile], (t) =>
+        createBundle({ sourceModelIds, threemf: threemfFile, gcode: gcodeFile, printerId, subPrinter: subPrinterFields(sub.pick) }, t),
+      );
       await onUploaded?.(out);
       await refresh();
       onClose();
-    });
+    }));
   };
 
   return (
@@ -198,6 +207,7 @@ export function Upload3mfForm({ presetModel, onClose, onUploaded }) {
         actionLabel={versionTarget ? "Add as new version" : "Upload"}
         submitting={submitting || inspecting}
         errorMsg={errorMsg}
+        upload={upload}
       />
     </>
   );

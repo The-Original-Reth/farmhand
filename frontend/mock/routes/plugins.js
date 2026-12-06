@@ -10,14 +10,17 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { paletteFor } from "../../src/appearance.js";
 import { HttpError, NO_MOONRAKER } from "../core.js";
+import { iso } from "../data.js";
 
 const API_VERSION = "1";
+const BOOT = randomBytes(6).toString("hex"); // this start of the mock, as each Farmhand start has its own (events' ids start over)
 const BUILT_IN = "stream-control"; // Stream control, built into Farmhand: no added plugin may take its id
 const PERMISSIONS = {
   "printers:read": "see your printers: their names, how Farmhand reaches them and their addresses (never passwords or API keys)",
   "cameras:read": "see your printers' cameras and the addresses to stream them from",
   "prints:read": "see what each printer is printing and how far along it is, and hear when a print starts, pauses or ends",
   "farm:read": "see Farmhand's colours and the farm's time zone",
+  "maintenance:read": "see your printers' 1500-hour service and maintenance reminders, and whether they're due",
   "printers:report": "report what your Prusa printers are doing (their state, temperatures and prints), in place of Farmhand asking their PrusaLink, for the printers you connect through it",
   "printers:print": "start the prints you send from Farmhand to the Prusa printers you connect through it (it is handed each G-code to send on)",
   "stream:migrate": "take, once, a copy of the Stream page set-up this Farmhand saved before Stream became a plugin: its settings and saved layouts, the stream key and the YouTube sign-in (Farmhand keeps its copy)",
@@ -205,7 +208,7 @@ const messagePage = (title, text) => `<!doctype html><html><head><meta charset="
 <body><div class="box"><h1>${title}</h1><p>${text}</p></div></body></html>`;
 
 export function pluginsRoutes(ctx) {
-  const { farm, on, printer, requireConfirm, mainsailUrl, moonrakerUrl, webUiOf, prusalinkUrl, progressOf } = ctx;
+  const { farm, on, printer, requireConfirm, mainsailUrl, moonrakerUrl, webUiOf, prusalinkUrl, progressOf, service, maintenanceList } = ctx;
   const now = () => new Date().toISOString();
   const newToken = (p) => Object.assign(p, { token: randomBytes(32).toString("base64url"), tokenCreatedAt: now(), tokenLastUsedAt: null, needsToken: false });
   const answered = (address) => (ON_THE_NETWORK[address]
@@ -389,7 +392,7 @@ export function pluginsRoutes(ctx) {
 
   on("GET", api("/me"), (_p, _b, _q, h) => {
     const p = caller(h);
-    return { plugin_id: p.id, permissions: [...p.permissions].sort(), api_version: API_VERSION };
+    return { plugin_id: p.id, permissions: [...p.permissions].sort(), api_version: API_VERSION, boot: BOOT };
   });
   on("GET", api("/printers"), (_p, _b, _q, h) => {
     needs(h, "printers:read");
@@ -454,6 +457,35 @@ export function pluginsRoutes(ctx) {
         req.on("close", () => clearInterval(timer));
       },
     };
+  });
+  // The prints that ended since a time, oldest first, from each printer's history (the real one: its print_jobs table)
+  const OUTCOMES = { completed: "completed", cancelled: "cancelled" };
+  const outcomeOf = (status) => (["in_progress", "unknown", null, undefined, ""].includes(status) ? null : OUTCOMES[status] || "error");
+  on("GET", api("/prints"), (_p, _b, q, h) => {
+    needs(h, "prints:read");
+    const since = Date.parse(q.get("ended_since") ?? "");
+    if (Number.isNaN(since)) throw new HttpError(422, "ended_since: give a time, like 2026-12-06T08:00:00Z");
+    const ended = farm.printers.flatMap((p) => (farm.jobs[p.id] || []).filter((j) => j.status !== "in_progress").map((j) => ({
+      printer_id: p.id, printer_name: p.name, job_id: j.job_id, file: j.filename || null,
+      started: iso(j.start), ended: iso(j.start + j.totalS), outcome: outcomeOf(j.status),
+    }))).filter((x) => Date.parse(x.ended) >= since).sort((a, b) => a.ended.localeCompare(b.ended));
+    return { prints: ended.slice(0, 200), more: ended.length > 200 };
+  });
+  on("GET", api("/maintenance"), (_p, _b, _q, h) => {
+    needs(h, "maintenance:read");
+    return { printers: active().map((p) => {
+      const s = service(p);
+      const out = { printer_id: p.id, printer_name: p.name, reminders: [], error: null,
+        service: { state: s.state, enabled: s.enabled, interval_hours: s.interval_hours, hours_since: s.hours_since, started_at: s.started_at } };
+      try {
+        out.reminders = maintenanceList(p).entries.filter((e) => e.state === "ok" || e.state === "due").map((e) => ({
+          id: e.id, name: e.name, state: e.state, started_at: iso(e.start_time), checks: e.checks,
+        }));
+      } catch (e) {
+        out.error = e.message;
+      }
+      return out;
+    }) };
   });
   on("GET", api("/farm"), (_p, _b, _q, h) => {
     needs(h, "farm:read");

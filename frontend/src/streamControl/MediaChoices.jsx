@@ -3,6 +3,8 @@ import { c, fixed, ui } from "../theme.js";
 import { headerButton, uiText } from "../styles.js";
 import { addSlideshowBlank, orderSlideshow, reconnectNas, scanStreamFolder, createSlideshow, removeSlideshow, removeSlideshowPicture, removeStreamPicture, slideshowPictureUrl, uploadSlideshowPictures, uploadStreamPictures } from "../api.js";
 import { box, help, label12 } from "./streamStyles.js";
+import { useUpload } from "../hooks/useUpload.js";
+import { UploadProgress } from "../components/common/UploadProgress.jsx";
 import { isBlank, slideLabel } from "./shapes.js";
 
 // A card's picture or slideshow, from the stream folder, in the square editor (SquareEditor.jsx): choosing,
@@ -12,10 +14,11 @@ import { isBlank, slideLabel } from "./shapes.js";
 export function PictureChoice({ card, setCard, media, ask, busy }) {
   const input = useRef(null);
   const [removing, setRemoving] = useState(false);
+  const sending = useUpload();
   const upload = async (files) => {
     if (!files.length) return;
     const before = new Set(media.images);
-    const p = await ask("picture", () => uploadStreamPictures(files));
+    const p = await ask("picture", () => sending.send(files, (t) => uploadStreamPictures(files, t)));
     input.current.value = "";
     const added = p?.media.images.find((n) => !before.has(n));
     if (added) setCard({ image: added, slideshow: null });
@@ -50,6 +53,7 @@ export function PictureChoice({ card, setCard, media, ask, busy }) {
           </button>
         </div>
       )}
+      <UploadProgress upload={sending} style={{ marginBottom: 0 }} />
       <div style={help}>PNG, JPEG, WebP or SVG, fitted to the square. Pictures copied into the stream folder's images folder show up here too.</div>
     </>
   );
@@ -66,6 +70,7 @@ export function SlideshowChoice({ card, setCard, media, ask, busy, slide, onRena
   const [removing, setRemoving] = useState(null); // "show" | a picture's name, asking "Delete?"
   const [renaming, setRenaming] = useState(null); // the chosen slideshow's new name being typed; null when not renaming
   const show = media.slideshows.find((x) => x.name === card.slideshow) || null;
+  const sending = useUpload();
   const create = async () => {
     const n = (name || "").trim();
     if (!n) return;
@@ -87,7 +92,7 @@ export function SlideshowChoice({ card, setCard, media, ask, busy, slide, onRena
   };
   const addPictures = async (files) => {
     input.current.value = "";
-    if (files.length && show) await ask("picture", () => uploadSlideshowPictures(show.name, files));
+    if (files.length && show) await ask("picture", () => sending.send(files, (t) => uploadSlideshowPictures(show.name, files, t)));
   };
   const off = !!busy || !!media.error;
   return (
@@ -134,6 +139,7 @@ export function SlideshowChoice({ card, setCard, media, ask, busy, slide, onRena
         <ScanFolder ask={ask} busy={busy} media={media} />
         {busy === "picture" && <span style={uiText(12, c.textFaint)}>Working…</span>}
       </div>
+      <UploadProgress upload={sending} style={{ marginBottom: 0 }} />
       {opening && <OpenFolder media={media} rest={show ? `slideshows\\${show.name}` : "slideshows"} />}
       {name !== null && (
         <NameRow

@@ -15,6 +15,7 @@ PERMISSIONS = {
     "cameras:read": "see your printers' cameras and the addresses to stream them from",
     "prints:read": "see what each printer is printing and how far along it is, and hear when a print starts, pauses or ends",
     "farm:read": "see Farmhand's colours and the farm's time zone",
+    "maintenance:read": "see your printers' 1500-hour service and maintenance reminders, and whether they're due",
     # Reporting printers' status in place of Farmhand asking them (services/printer_reports.py): only for the Prusa
     # printers the operator switches to the plugin, one at a time, in each printer's PrusaLink section
     "printers:report": "report what your Prusa printers are doing (their state, temperatures and prints), in place of "

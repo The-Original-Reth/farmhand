@@ -5,6 +5,7 @@ import { uiText } from "../styles.js";
 import { addBundleVersion, deleteBundle, inspectThreemf } from "../api.js";
 import { useData } from "../data.jsx";
 import { useAction } from "../hooks/useAction.js";
+import { useUpload } from "../hooks/useUpload.js";
 
 import { ConfirmDialog, DeleteWarning, Modal, ModalActions } from "../components/common/dialogs.jsx";
 import { Dropzone } from "../components/common/fields.jsx";
@@ -22,6 +23,7 @@ function NewBundleVersionDialog({ bundle, onClose }) {
   const [threemf, setThreemf] = useState(null);
   const [gcode, setGcode] = useState(null);
   const { busy: submitting, error: errorMsg, setError: setErrorMsg, run } = useAction();
+  const upload = useUpload(); // reading the dropped 3MF (it's sent to be read), then the upload itself
   const [wrong, setWrong] = useState(null); // the dropped 3MF was sliced for another printer: why it can't be added
   const latest = useRef(null); // the 3MF dropped last: a slower look at an earlier one mustn't speak for it
   const current = bundle.versions[0]?.v || 0;
@@ -40,9 +42,10 @@ function NewBundleVersionDialog({ bundle, onClose }) {
     setWrong(null);
     setErrorMsg(null);
     setPreset({ file, name: null, read: false });
+    upload.cancel(); // an earlier file still being read: not needed now
     if (!file || !printerName) return;
     try {
-      const { printerProfileName, printerPresetName } = await inspectThreemf(file);
+      const { printerProfileName, printerPresetName } = await upload.send([file], (t) => inspectThreemf(file, t));
       if (latest.current !== file) return;
       setPreset({ file, name: printerPresetName, read: true });
       const known = new Set([printerName, ...bundle.versions.map((v) => v.profile).filter(Boolean)]);
@@ -59,7 +62,7 @@ function NewBundleVersionDialog({ bundle, onClose }) {
     if (sub.pick.kind === "new" && !sub.pick.name.trim()) return setErrorMsg("Give the new printer profile a name.");
     await run(async () => {
       // until the file has been read, Farmhand's own guess on the server (nothing sent)
-      await addBundleVersion({ bundleId: bundle.id, threemf, gcode, subPrinter: preset.read ? subPrinterFields(sub.pick) : {} });
+      await upload.send([threemf, gcode], (t) => addBundleVersion({ bundleId: bundle.id, threemf, gcode, subPrinter: preset.read ? subPrinterFields(sub.pick) : {} }, t));
       await refresh();
       onClose();
     });
@@ -77,7 +80,7 @@ function NewBundleVersionDialog({ bundle, onClose }) {
       {preset.read && !wrong && (
         <SubPrinterChoice printer={printer} presetName={preset.name} pick={sub.pick} guess={sub.guess} onChange={sub.setPick} />
       )}
-      <ModalActions onClose={onClose} onSubmit={handleSubmit} actionLabel="Add new version" submitting={submitting} errorMsg={errorMsg || wrong} />
+      <ModalActions onClose={onClose} onSubmit={handleSubmit} actionLabel="Add new version" submitting={submitting} errorMsg={errorMsg || wrong} upload={upload} />
     </>
   );
 }

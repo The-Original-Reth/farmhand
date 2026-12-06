@@ -165,11 +165,12 @@ export const saveStreamLayouts = async (layouts, baseRevision) => {
 
 // The stream folder: single pictures in images/, each slideshow a folder in slideshows/, MP3s in music/ (PNG, JPEG,
 // WebP or SVG pictures under 10 MB; tracks under 50 MB). Files dropped into the folder by hand count too (Scan folder).
-// Each change answers the page (without streams).
-const filesBody = (files) => {
+// Each change answers the page (without streams). An upload's optional last `transfer` (client.js formBody): how far
+// along it is, and Cancel.
+const filesBody = (files, transfer) => {
   const form = new FormData();
   for (const file of files) form.append("files", file);
-  return { method: "POST", body: form };
+  return { method: "POST", body: form, ...transfer };
 };
 export const streamFontUrl = (key) => `${API_BASE}/stream-control/fonts/${enc(key)}`;
 export const streamPictureUrl = (name) => `${API_BASE}/stream-control/pictures/${enc(name)}`;
@@ -179,15 +180,15 @@ export const scanStreamFolder = async () => normalizePage(await post("/stream-co
 // Reconnect NAS: the network share the stream folder is on (beside the STL folder) connected again, after the NAS was
 // off, and the folder read again (media.on_share: it's on one). Throws the reason when the NAS still can't be reached.
 export const reconnectNas = async () => normalizePage(await post("/stream-control/reconnect"));
-export const uploadStreamPictures = async (files) => normalizePage(await request("/stream-control/pictures", filesBody(files)));
+export const uploadStreamPictures = async (files, transfer) => normalizePage(await request("/stream-control/pictures", filesBody(files, transfer)));
 export const removeStreamPicture = async (name) => normalizePage(await del(`/stream-control/pictures/${enc(name)}`));
 export const createSlideshow = async (name) => normalizePage(await request("/stream-control/slideshows", jsonBody("POST", { name })));
 // a slideshow's new name: its folder is renamed, and every square showing it (in the design and saved layouts) follows
 export const renameSlideshow = async (show, name) => normalizePage(await request(`/stream-control/slideshows/${enc(show)}`, jsonBody("PUT", { name })));
 export const removeSlideshow = async (name) => normalizePage(await del(`/stream-control/slideshows/${enc(name)}`));
-export const uploadSlideshowPictures = async (show, files) => normalizePage(await request(`/stream-control/slideshows/${enc(show)}/pictures`, filesBody(files)));
+export const uploadSlideshowPictures = async (show, files, transfer) => normalizePage(await request(`/stream-control/slideshows/${enc(show)}/pictures`, filesBody(files, transfer)));
 export const addSlideshowBlank = async (show) => normalizePage(await post(`/stream-control/slideshows/${enc(show)}/blanks`));
 export const orderSlideshow = async (show, order) => normalizePage(await request(`/stream-control/slideshows/${enc(show)}/order`, jsonBody("PUT", { order })));
 export const removeSlideshowPicture = async (show, name) => normalizePage(await del(`/stream-control/slideshows/${enc(show)}/pictures/${enc(name)}`));
-export const uploadStreamMusic = async (files) => normalizePage(await request("/stream-control/music", filesBody(files)));
+export const uploadStreamMusic = async (files, transfer) => normalizePage(await request("/stream-control/music", filesBody(files, transfer)));
 export const removeStreamTrack = async (name) => normalizePage(await del(`/stream-control/music/${enc(name)}`));
