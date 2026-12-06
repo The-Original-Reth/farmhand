@@ -44,8 +44,11 @@ def _spec(row: NetworkShare) -> ShareSpec:
     return ShareSpec(row.protocol, row.server, row.share, row.username, row.password, row.domain, row.version)
 
 
-def _files_here(db: Session, mount_point: Path) -> int:
-    here = storage.inside_by_path(mount_point)  # by path: never a lookup on the NAS for each file
+def _files_here(db: Session, mount_point: Path, resolve: bool = True) -> int:
+    """How many versions have their files on this share, by their recorded paths: never a lookup on the NAS for each
+    file. resolve=False: the mount point isn't resolved either (that's a lookup on the NAS too: on a slow NAS it took
+    the answer meant for while the NAS is slow 11 s)."""
+    here = storage.inside_by_path(mount_point, resolve)
     return sum(count_version_files(db, here, here)) + count_project_files(db, here)
 
 
@@ -91,7 +94,7 @@ def share_out(db: Session, row: NetworkShare, look: bool = True) -> dict:
         "mounted": mounts.is_mounted(mount_point) if look else None,
         "error": err[1] if err else None,
         "error_kind": err[0] if err else None,
-        "files_here": _files_here(db, mount_point),
+        "files_here": _files_here(db, mount_point, resolve=look),
     }
 
 

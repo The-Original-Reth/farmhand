@@ -223,3 +223,39 @@ def test_settings_storage_says_the_nas_is_slow_instead_of_waiting(api, tmp_path,
     assert r.status_code == 200, r.text
     got = r.json()
     assert got["slow"] is None and got["stl"]["status"]["ready"] is True
+
+
+def test_the_known_answer_asks_the_nas_nothing_even_where_the_share_is(api, tmp_path, monkeypatch):
+    # Just after a restart on CT 200, save-location took 13.7 s yet answered `slow`: what's known was worked out by
+    # resolving the share's mount point, which on a slow NAS waits on it. Every look at the NAS hangs here.
+    db = make.api_db(api)
+    db.add(NetworkShare(name="TrueNas", protocol="smb", server="192.168.10.240", share="Farmhand"))
+    db.commit()
+    from app.services import app_settings, save_location_service
+
+    app_settings.put(db, save_location_service.KEY, "smb://192.168.10.240/Farmhand")
+    db.commit()
+    mount = tmp_path / "nas" / "truenas"
+    storage.configure(str(mount / "STL"), str(mount / "3MF"))  # the folders on the share, too
+    monkeypatch.setattr(mounts, "mount_point_for", lambda name: tmp_path / "nas" / mounts.slug(name))
+    monkeypatch.setattr(nas_wait, "LIMIT", 0.2)
+    release = threading.Event()
+    real = os.path.realpath
+
+    def realpath(p, *a, **k):
+        if str(mount) in os.fspath(p):
+            release.wait(5)  # the NAS holding up a lookup
+        return real(p, *a, **k)
+
+    monkeypatch.setattr(os.path, "realpath", realpath)
+    monkeypatch.setattr(network_shares_service.mounts, "is_mounted", lambda p: release.wait(5))
+    real_status = storage.location_status
+    monkeypatch.setattr(storage, "location_status", lambda kind: (release.wait(5), real_status(kind))[1])
+    try:
+        for path in ("/settings/storage/save-location", "/settings/storage/shares", "/settings/storage"):
+            start = time.monotonic()
+            got = api.get(path).json()
+            assert time.monotonic() - start < 1.5, path
+            assert got["slow"] == nas_wait.SLOW, path
+    finally:
+        release.set()
