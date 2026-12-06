@@ -219,3 +219,31 @@ def test_save_all_over_the_api(client):
     body = r.json()
     assert set(body) >= {"saved", "needs_choice", "found", "restored", "location", "mirror"}
     assert client.post("/settings/config/save-all", json={"if_exists": "sometimes"}).status_code == 422
+
+
+def test_saving_settings_leaves_every_printer_and_model_file_alone(client, monkeypatch):
+    # The Tools page and every display preference save through PUT /settings/config. On a slow NAS, reading every
+    # printer's file (megabytes of print history each) took over a minute, so a settings save writes only the
+    # settings file: printer and model files are neither read nor rewritten. Save now still checks them all.
+    c, nas = client
+    folder = nas / "settings"
+    folder.mkdir()
+    c.put("/settings/config/location", json={"path": str(folder)})
+    c.post("/printers", json={"name": "VT 796", "kind": "Voron"})
+    assert c.post("/settings/config/save-now").json()["ok"] is True
+    printer_file = next((folder / "printers").glob("*.json"))
+    printer_file.write_text("left as it was", encoding="utf-8")  # a full mirror would check it and write it again
+
+    from app.services import records_service
+    scopes = []
+    real_write_all = records_service.write_all
+    monkeypatch.setattr(records_service, "write_all", lambda db, f, scope=None: scopes.append(scope) or real_write_all(db, f, scope))
+
+    r = c.put("/settings/config", json={"appearance": {"scheme": "midnight", "contrast": 0, "font": "archivo", "size": "default"}})
+    assert r.status_code == 200 and r.json()["mirror"]["ok"] is True
+    assert cs.read_document(folder)["appearance"]["scheme"] == "midnight"  # the settings file is written
+    assert scopes and all(s is not None and not s.printers and not s.models for s in scopes)
+    assert printer_file.read_text(encoding="utf-8") == "left as it was"
+
+    c.post("/settings/config/save-now")  # Save now still brings every file up to date
+    assert printer_file.read_text(encoding="utf-8") != "left as it was"

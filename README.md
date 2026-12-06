@@ -1242,7 +1242,7 @@ share.
 | Method | Path | |
 |---|---|---|
 | GET | `/settings/config` | The settings the server holds (look, display preferences) and where their copy is kept |
-| PUT | `/settings/config` | Save settings (only the parts given); refreshes the network copy |
+| PUT | `/settings/config` | Save settings (only the parts given); refreshes the settings file in the network copy (and plugin backups), never the printer or model files there, so it doesn't wait on a slow share; Save now / Save all check those |
 | GET | `/settings/config/location/inspect?path=` | Look at a folder before choosing it: usable? already holds settings? |
 | PUT | `/settings/config/location` | Choose the network folder (`null` = none); `if_exists`: `ask` (default), `restore`, `overwrite` |
 | POST | `/settings/config/save-now` | Write the copy again now |
