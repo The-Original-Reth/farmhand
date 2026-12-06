@@ -9,7 +9,8 @@ import { FILE_KINDS, FileCard, HaveNeed, UploadDialog } from "./ProjectFiles.jsx
 import { EmptyBox, InModelsTag, ProjectOnlyTag, TakeOutButton } from "./pieces.jsx";
 import { inComponents } from "./stlComponents.js";
 import { ComponentGroup, DeleteStl, StlTile, TileGrid } from "./StlTiles.jsx";
-import { MoveDialog } from "./StlMoveDialog.jsx";
+import { BatchMoveDialog, MoveDialog } from "./StlMoveDialog.jsx";
+import { SelectionBar, movedNotice, useStlSelection } from "./StlSelection.jsx";
 import { ModelCard } from "./StlModelCard.jsx";
 import { AddFromModels } from "./StlAddFromModels.jsx";
 import { UploadStl } from "./StlUpload.jsx";
@@ -36,12 +37,16 @@ export function StlActions({ onAdd, onUpload }) {
 // project leaves it in Models), and STLs uploaded to the project only, which belong to it (versioned like its CAD files).
 // Either kind can be in one of the project's sub-components (Body, Fins...), set by the folder it was uploaded from or
 // with Move…, and is shown under it. They're laid out as a grid of tiles; a tile's Versions opens its whole card.
+// Several can be picked with their tick boxes (shift-click picks a run, a sub-component's box all of it) and moved
+// together with the bar's Move to….
 export function StlFiles({ project, adding, uploading, onCloseAdd, onCloseUpload, onOpenModel }) {
   const { sourceModels, putProject } = useData();
   const [newVersionOf, setNewVersionOf] = useState(null);
   const [moving, setMoving] = useState(null); // null | { kind: "model" | "stl", id, name, component }
   const [folded, setFolded] = useState([]); // the sub-components folded away
   const [details, setDetails] = useState(null); // the key of the item whose whole card is open
+  const [movingMany, setMovingMany] = useState(false); // the picked STLs' Move to… dialog is open
+  const [notice, setNotice] = useState(null); // what the last Move to… did
   const models = project.modelIds.map((id) => sourceModels.find((m) => m.id === id)).filter(Boolean);
   const items = [
     ...models.map((m) => {
@@ -51,10 +56,13 @@ export function StlFiles({ project, adding, uploading, onCloseAdd, onCloseUpload
       const move = () => setMoving({ kind: "model", id: m.id, name: m.name, component });
       return {
         key: `m${m.id}`,
+        kind: "model",
+        id: m.id,
         name: m.name,
         component,
-        tile: (
+        tile: (pick) => (
           <StlTile
+            {...pick}
             key={`m${m.id}`}
             testId="stl-model"
             dataAttrs={{ "data-model-id": m.id }}
@@ -86,10 +94,13 @@ export function StlFiles({ project, adding, uploading, onCloseAdd, onCloseUpload
       const move = () => setMoving({ kind: "stl", id: f.id, name: f.name, component: f.component });
       return {
         key: `f${f.id}`,
+        kind: "stl",
+        id: f.id,
         name: f.name,
         component: f.component,
-        tile: (
+        tile: (pick) => (
           <StlTile
+            {...pick}
             key={`f${f.id}`}
             testId="stl-file"
             dataAttrs={{ "data-file-id": f.id }}
@@ -112,6 +123,21 @@ export function StlFiles({ project, adding, uploading, onCloseAdd, onCloseUpload
   const open = details && items.find((i) => i.key === details); // gone once it's deleted or taken out
   const groups = inComponents(items);
   const fold = (component) => setFolded(folded.includes(component) ? folded.filter((x) => x !== component) : [...folded, component]);
+  // the STLs on view, in the order shown: a shift-click's run and Select all go by these (not a folded-away group's)
+  const shownKeys = groups.filter((g) => g.component === null || !folded.includes(g.component)).flatMap((g) => g.items.map((i) => i.key));
+  const selection = useStlSelection(items.map((i) => i.key), shownKeys);
+  const { selected } = selection;
+  const picked = items.filter((i) => selected.has(i.key));
+  const tileOf = (i) => i.tile({ picked: selected.has(i.key), onTick: (on, shift) => { setNotice(null); selection.tick(i.key, on, shift); } });
+  const groupPick = (inIt) => {
+    const n = inIt.filter((i) => selected.has(i.key)).length;
+    return { all: n === inIt.length, some: n > 0, onTick: (on) => { setNotice(null); selection.setMany(inIt.map((i) => i.key), on); } };
+  };
+  const moveDone = (moved, skipped, where) => {
+    const left = new Set(skipped.map((x) => `${x.kind === "model" ? "m" : "f"}${x.id}`));
+    selection.only(picked.map((i) => i.key).filter((k) => left.has(k))); // those left where they were stay picked
+    setNotice(moved.length ? movedNotice(moved.length, where) : null);
+  };
   return (
     <>
       {items.length === 0 ? (
@@ -121,12 +147,32 @@ export function StlFiles({ project, adding, uploading, onCloseAdd, onCloseUpload
         </EmptyBox>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <SelectionBar
+            count={selected.size}
+            shownCount={shownKeys.length}
+            allShownPicked={shownKeys.length > 0 && shownKeys.every((k) => selected.has(k))}
+            onSelectAll={(on) => {
+              setNotice(null);
+              if (on) selection.setMany(shownKeys, true);
+              else selection.clear();
+            }}
+            onMove={() => setMovingMany(true)}
+            onClear={selection.clear}
+            notice={notice}
+          />
           {groups.map(({ component, items: inIt }) =>
             component === null ? (
-              inIt.length > 0 && <TileGrid key="none">{inIt.map((i) => i.tile)}</TileGrid>
+              inIt.length > 0 && <TileGrid key="none">{inIt.map(tileOf)}</TileGrid>
             ) : (
-              <ComponentGroup key={`c:${component}`} component={component} count={inIt.length} open={!folded.includes(component)} onToggle={() => fold(component)}>
-                <TileGrid>{inIt.map((i) => i.tile)}</TileGrid>
+              <ComponentGroup
+                key={`c:${component}`}
+                component={component}
+                count={inIt.length}
+                open={!folded.includes(component)}
+                onToggle={() => fold(component)}
+                pick={groupPick(inIt)}
+              >
+                <TileGrid>{inIt.map(tileOf)}</TileGrid>
               </ComponentGroup>
             )
           )}
@@ -140,6 +186,15 @@ export function StlFiles({ project, adding, uploading, onCloseAdd, onCloseUpload
         </Modal>
       )}
       {newVersionOf && <UploadDialog project={project} kind={STL} file={newVersionOf} onClose={() => setNewVersionOf(null)} />}
+      {movingMany && (
+        <BatchMoveDialog
+          project={project}
+          items={picked}
+          components={groups.map((g) => g.component).filter(Boolean)}
+          onClose={() => setMovingMany(false)}
+          onDone={moveDone}
+        />
+      )}
       {moving && (
         <MoveDialog
           project={project}

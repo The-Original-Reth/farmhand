@@ -162,6 +162,7 @@
   ["POST", "/projects/{project_id}/parts"],
   ["POST", "/projects/{project_id}/parts/bom"],
   ["POST", "/projects/{project_id}/stl"],
+  ["POST", "/projects/{project_id}/stl/move"],
   ["POST", "/projects/{project_id}/stl/{file_id}/versions"],
   ["POST", "/projects/{project_id}/threemf"],
   ["POST", "/projects/{project_id}/threemf/{file_id}/versions"],

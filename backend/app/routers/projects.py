@@ -6,7 +6,9 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..errors import answer_errors
-from ..schemas.project import BomOut, FileOrder, FolderIn, PartIn, PartUpdate, ProjectIn, ProjectOut, StlChange
+from ..schemas.project import (
+    BomOut, FileOrder, FolderIn, PartIn, PartUpdate, ProjectIn, ProjectOut, StlChange, StlMove, StlMoveOut,
+)
 from ..services import project_files, project_parts, project_scan, project_service
 from ..services.project_files import CAD, DOC, STL, THREEMF, Kind
 from ..services.project_service import out
@@ -117,6 +119,21 @@ def set_stl_counts(project_id: int, file_id: int, payload: StlChange, db: Sessio
     """How many prints of one of its own STLs the project needs and has, and the sub-component it's in."""
     with answer_errors():
         return out(project_service.set_counts(db, project_id, "stl", file_id, **_change(payload)))
+
+
+@router.post("/{project_id}/stl/move", response_model=StlMoveOut)
+def move_stls(project_id: int, payload: StlMove, db: Session = Depends(get_db)):
+    """
+    Put several STLs (models it uses and its own) in one sub-component at once (component blank or null: the project's
+    top level). {project, moved: [{kind, id, name}], skipped: [{kind, id, name, reason}]}: one already there, or whose
+    name another STL there has already, is skipped and said, never replaced. Only the database changes (the files stay
+    where they are). 422 for none sent, more than 500, or a bad sub-component name.
+    """
+    with answer_errors():
+        project, moved, skipped = project_service.move_stls(
+            db, project_id, [i.model_dump() for i in payload.items], payload.component
+        )
+        return {"project": out(project), "moved": moved, "skipped": skipped}
 
 
 @router.delete("/{project_id}/source-models/{source_model_id}", response_model=ProjectOut)

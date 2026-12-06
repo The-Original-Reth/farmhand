@@ -6,6 +6,7 @@ And its parts list (project_parts.py).
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -17,6 +18,7 @@ from ..models import (
     Bundle, Project, ProjectBundle, ProjectModelComponent, ProjectPrinter, ProjectSourceModel, ProjectStlFile,
     ProjectStlFileComponent, ProjectThreemfFile, SourceFileType, SourceModel,
 )
+from ..names import without_version
 from . import source_model_service
 from .project_base import _LOAD, link_printer, require_printer_exists, require_project
 from .project_files import STL, check_type, files_of_project, project_folder
@@ -255,3 +257,83 @@ def set_counts(db: Session, project_id: int, kind: str, thing_id: int, need=None
             row.component_row = ProjectStlFileComponent(stl_file_id=thing_id, component=name)
     db.commit()
     return require_project(db, project_id)
+
+
+# ---- moving several STLs into one sub-component at once ----
+
+MAX_MOVE = 500  # STLs in one move: a project has far fewer, and the request stays short
+
+
+def _where(component: str | None) -> str:
+    return f"in {component.replace('/', ' / ')}" if component else "at the project's top level"
+
+
+def move_stls(db: Session, project_id: int, items: list[dict], component: str | None) -> tuple[Project, list, list]:
+    """
+    Put several of the project's STLs (models from Models, kind "model", and its own, kind "stl") in one sub-component
+    (None: in none, the project's top level). Everything is checked first; then every STL that can go is moved in one
+    change. Each that can't is skipped with the reason: not in the project, already there, or another STL of the same
+    name is already there (nothing is ever replaced). Only the database changes: an STL's files stay where they are on
+    disk (in its own numbered folder), so this is quick even on a slow share. (project, moved, skipped), each of the
+    last two [{kind, id, name[, reason]}].
+    """
+    project = require_project(db, project_id)
+    target = clean_component(component)
+    if not items:
+        raise ValueError("Pick at least one STL to move.")
+    if len(items) > MAX_MOVE:
+        raise ValueError(f"At most {MAX_MOVE} STLs can be moved at once.")
+    for item in items:
+        if item.get("kind") not in ("model", "stl"):
+            raise ValueError('Each STL to move is a model from Models ("model") or one of the project\'s own ("stl").')
+
+    uses = {link.source_model_id: link for link in project.model_links}
+    own = {f.id: f for f in project.stl_files}
+    names = dict(db.execute(select(SourceModel.id, SourceModel.name).where(SourceModel.id.in_(list(uses)))).all())
+
+    def name_of(kind, row):
+        """As the page shows it: a model's name, or an own STL's newest version's file name"""
+        return names[row.source_model_id] if kind == "model" else (row.versions[0].filename if row.versions else "")
+
+    def key(name):
+        """Two STLs clash when their names match without the "ver N" kept files have, in any case"""
+        stem, ext = os.path.splitext(name)
+        return (without_version(stem) + ext).casefold()
+
+    picked = [(item["kind"], item["id"]) for item in items]
+    # what's in the target now stays there: those names are taken
+    taken = {
+        key(name_of(kind, row)): name_of(kind, row)
+        for kind, rows in (("model", uses), ("stl", own))
+        for row in rows.values()
+        if row.component == target
+    }
+    moved, skipped, seen = [], [], set()
+    for kind, thing_id in picked:
+        row = (uses if kind == "model" else own).get(thing_id)
+        if (kind, thing_id) in seen:
+            continue  # sent twice: once is enough
+        seen.add((kind, thing_id))
+        if row is None:
+            skipped.append({"kind": kind, "id": thing_id, "name": "", "reason": "It isn't in this project any more."})
+            continue
+        name = name_of(kind, row)
+        entry = {"kind": kind, "id": thing_id, "name": name}
+        if row.component == target:
+            skipped.append({**entry, "reason": f"It's already {_where(target)}."})
+            continue
+        if key(name) in taken:
+            skipped.append({**entry, "reason": f"Another STL called {taken[key(name)]} is already {_where(target)}."})
+            continue
+        taken[key(name)] = name
+        moved.append(entry)
+        if target is None:
+            row.component_row = None
+        elif row.component_row is not None:
+            row.component_row.component = target
+        elif kind == "model":
+            row.component_row = ProjectModelComponent(project_id=project_id, source_model_id=thing_id, component=target)
+        else:
+            row.component_row = ProjectStlFileComponent(stl_file_id=thing_id, component=target)
+    db.commit()
+    return require_project(db, project_id), moved, skipped

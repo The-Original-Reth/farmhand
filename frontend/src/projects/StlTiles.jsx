@@ -11,6 +11,7 @@ import { toolButton, uiText } from "../styles.js";
 import { nameStyle } from "./pieces.jsx";
 import { plural } from "../lib/format.js";
 import { shown } from "./stlComponents.js";
+import { Tick, TileTick } from "./StlSelection.jsx";
 
 // The STLs side by side, as many to a row as fit, each tile a set width
 const TILE_WIDTH = 212;
@@ -34,11 +35,21 @@ function TileButton({ testId, Icon, title, onClick, href, children }) {
 }
 
 // One STL as a tile: its newest version's preview (click it for every version), its name and tag, its newest version
-// and date, how many prints it has and needs, and Download, Move, Versions and `last` (a trash can, or Take out)
-export function StlTile({ testId, dataAttrs, name, thumb, tag, ver, versions, haveNeed, download, onMove, onDetails, last }) {
+// and date, how many prints it has and needs, and Download, Move, Versions and `last` (a trash can, or Take out). Its
+// tick box (top left) picks it to move with others; a picked tile is outlined.
+export function StlTile({ testId, dataAttrs, name, thumb, tag, ver, versions, haveNeed, download, onMove, onDetails, last, picked, onTick }) {
   return (
     // two rows of the same height: the preview takes as much room as the text under it
-    <div data-testid={testId} {...dataAttrs} style={{ border: `1px solid ${c.border}`, borderRadius: 4, overflow: "hidden", display: "grid", gridTemplateRows: "1fr 1fr", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0 }}>
+    <div
+      data-testid={testId}
+      data-picked={picked ? "true" : undefined}
+      {...dataAttrs}
+      style={{
+        position: "relative", border: `1px solid ${picked ? c.amber : c.border}`, outline: picked ? `1px solid ${c.amber}` : "none",
+        borderRadius: 4, overflow: "hidden", display: "grid", gridTemplateRows: "1fr 1fr", gridTemplateColumns: "minmax(0, 1fr)", minWidth: 0,
+      }}
+    >
+      {onTick && <TileTick name={name} checked={!!picked} onTick={onTick} />}
       <button
         data-testid="stl-tile-preview"
         onClick={onDetails}
@@ -125,24 +136,38 @@ export function DeleteStl({ project, file }) {
   );
 }
 
-// One sub-component: its name and how many STLs are in it (click to fold them away), then its STLs, set in a little
-export function ComponentGroup({ component, count, open, onToggle, children }) {
+// One sub-component: its name and how many STLs are in it (click to fold them away), then its STLs, set in a little.
+// Its tick box, when `pick` is given ({ all, some, onTick }), picks (or unpicks) all its STLs at once.
+export function ComponentGroup({ component, count, open, onToggle, pick, children }) {
   const bodyId = `stl-component-${component}`;
   return (
     <div data-testid="stl-component" data-component={component} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <button
-        data-testid="stl-component-toggle"
-        aria-expanded={open}
-        aria-controls={bodyId}
-        onClick={onToggle}
-        title={open ? "Fold it away" : "Show its STLs"}
-        style={{ display: "flex", alignItems: "center", gap: 8, background: "none", border: "none", padding: "4px 0 0", cursor: "pointer", textAlign: "left", ...ui }}
-      >
-        <ChevronDown size={14} color={c.textFaint} style={{ transform: open ? "none" : "rotate(-90deg)", transition: "transform 0.12s ease", flexShrink: 0 }} />
-        <Folder size={14} color={c.amber} style={{ flexShrink: 0 }} />
-        <span style={uiText(14, c.heading, { wordBreak: "break-word" })}>{shown(component)}</span>
-        <span style={uiText(12, c.textFaint, { whiteSpace: "nowrap" })}>{plural(count, "STL")}</span>
-      </button>
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        {pick && (
+          <label style={{ display: "flex", alignItems: "center", justifyContent: "center", minWidth: 28, minHeight: 28, paddingTop: 4, cursor: "pointer" }}>
+            <Tick
+              testId="stl-component-tick"
+              checked={pick.all}
+              some={pick.some}
+              onChange={(on) => pick.onTick(on)}
+              label={pick.all ? `Unpick the STLs in ${shown(component)}` : `Pick every STL in ${shown(component)}`}
+            />
+          </label>
+        )}
+        <button
+          data-testid="stl-component-toggle"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={onToggle}
+          title={open ? "Fold it away" : "Show its STLs"}
+          style={{ display: "flex", alignItems: "center", gap: 8, background: "none", border: "none", padding: "4px 0 0", cursor: "pointer", textAlign: "left", ...ui }}
+        >
+          <ChevronDown size={14} color={c.textFaint} style={{ transform: open ? "none" : "rotate(-90deg)", transition: "transform 0.12s ease", flexShrink: 0 }} />
+          <Folder size={14} color={c.amber} style={{ flexShrink: 0 }} />
+          <span style={uiText(14, c.heading, { wordBreak: "break-word" })}>{shown(component)}</span>
+          <span style={uiText(12, c.textFaint, { whiteSpace: "nowrap" })}>{plural(count, "STL")}</span>
+        </button>
+      </div>
       {open && (
         <div id={bodyId} style={{ display: "flex", flexDirection: "column", gap: 10, paddingLeft: 14, borderLeft: `2px solid ${c.border}`, marginLeft: 6 }}>
           {children}
