@@ -5,6 +5,8 @@ import { headerButton, linkButton, uiText } from "../styles.js";
 import { removeStreamTrack, scanStreamFolder, streamTrackUrl, uploadStreamMusic } from "../api.js";
 import { heading, help, label12, panel } from "./streamStyles.js";
 import { OpenFolder } from "./MediaChoices.jsx";
+import { useUpload } from "../hooks/useUpload.js";
+import { UploadProgress } from "../components/common/UploadProgress.jsx";
 
 // The stream's music (the stream plugins' music panel, without what only a stream going out from the page itself
 // needs): the tracks of the music folders chosen, played one after another and round again (shuffled each round, if
@@ -30,6 +32,7 @@ export function MusicPanel({
   live = false, onAir = null, heardAt = 0, onControl = null,
 }) {
   const input = useRef(null);
+  const sending = useUpload();
   const player = useRef(null);
   const paused = useRef(false); // paused here by hand: it stays so until played again (or Autoplay ticked again)
   const latest = useRef({}); // (what a track ending goes on with: the list and shuffling as they are now)
@@ -183,7 +186,7 @@ export function MusicPanel({
   else if (tracks.length) nowText = "Not live: the buttons play the tracks here, in this browser";
 
   const upload = async (files) => {
-    if (files.length) await ask("music", () => uploadStreamMusic(files));
+    if (files.length) await ask("music", () => sending.send(files, (t) => uploadStreamMusic(files, t)));
     input.current.value = "";
   };
   const remove = async (name) => {
@@ -300,6 +303,7 @@ export function MusicPanel({
         </button>
         <span style={uiText(11, c.textFaint)}>{tracks.length ? `${tracks.length} track${tracks.length === 1 ? "" : "s"}` : ""}</span>
       </div>
+      <UploadProgress upload={sending} style={{ marginBottom: 0 }} />
       {opening && <OpenFolder media={media} rest="music" what="Tracks" testid="stream-music" />}
       <div style={help}>
         MP3s, played one after another and round again{shown.musicShuffle ? ", in a new order each round" : ", in name order"}. Free music

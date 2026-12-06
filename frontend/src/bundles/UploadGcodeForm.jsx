@@ -4,6 +4,7 @@ import { uploadGcode } from "../api.js";
 import { uiText } from "../styles.js";
 import { useData } from "../data.jsx";
 import { useAction } from "../hooks/useAction.js";
+import { useUpload } from "../hooks/useUpload.js";
 
 import { ModalActions } from "../components/common/dialogs.jsx";
 import { Dropzone, FieldSelect } from "../components/common/fields.jsx";
@@ -15,6 +16,7 @@ export function UploadGcodeForm({ bundles, onClose }) {
   const [bundleId, setBundleId] = useState(bundles.length === 1 ? String(bundles[0].id) : "");
   const [file, setFile] = useState(null);
   const { busy: submitting, error: errorMsg, setError: setErrorMsg, run } = useAction();
+  const upload = useUpload();
   const printerName = (b) => printers.find((p) => p.id === b.printerId)?.name || "?";
   const target = bundles.find((b) => String(b.id) === bundleId);
   const newest = target?.versions[0];
@@ -24,7 +26,7 @@ export function UploadGcodeForm({ bundles, onClose }) {
     if (!target) return setErrorMsg("Pick the 3MF this G-code was sliced from.");
     if (!file) return setErrorMsg("Drop the .gcode or .bgcode file first.");
     await run(async () => {
-      putBundle(await uploadGcode(newest.id, file)); // the 3MF as it now stands
+      putBundle(await upload.send([file], (t) => uploadGcode(newest.id, file, t))); // the 3MF as it now stands
       onClose();
     });
   };
@@ -46,7 +48,7 @@ export function UploadGcodeForm({ bundles, onClose }) {
           {newest.gcodeName && <> It replaces the G-code that version has now, <span style={mono}>{newest.gcodeName}</span>.</>}
         </div>
       )}
-      <ModalActions onClose={onClose} onSubmit={handleSubmit} actionLabel="Upload" submitting={submitting} errorMsg={errorMsg} />
+      <ModalActions onClose={onClose} onSubmit={handleSubmit} actionLabel="Upload" submitting={submitting} errorMsg={errorMsg} upload={upload} />
     </>
   );
 }

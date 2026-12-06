@@ -95,8 +95,9 @@ const fileTypeFor = ({ name, file }) => {
   return typeFromExt(ext(name)) || "STL";
 };
 
-export const createSourceModel = ({ name, file }) =>
-  request("/source-models", formBody("POST", { name, file_type: fileTypeFor({ name, file }), file: file || undefined }));
+// Each upload here takes an optional last `transfer` (client.js formBody): how far along it is, and Cancel.
+export const createSourceModel = ({ name, file }, transfer) =>
+  request("/source-models", formBody("POST", { name, file_type: fileTypeFor({ name, file }), file: file || undefined }, transfer));
 
 // Which printer profile a new 3MF version goes to: { subPrinterId } (one of the printer's) or { newSubPrinterName } (a new
 // one); neither = the one its printer preset goes to.
@@ -105,7 +106,7 @@ const subPrinterFormFields = ({ subPrinterId, newSubPrinterName }) => ({
   new_sub_printer_name: newSubPrinterName || undefined,
 });
 
-export const createBundle = ({ sourceModelIds, threemf, gcode, printerId, subPrinter = {} }) =>
+export const createBundle = ({ sourceModelIds, threemf, gcode, printerId, subPrinter = {} }, transfer) =>
   request("/bundles", formBody("POST", {
     source_model_ids: JSON.stringify(sourceModelIds),
     threemf,
@@ -113,12 +114,12 @@ export const createBundle = ({ sourceModelIds, threemf, gcode, printerId, subPri
     // When omitted, the backend reads the printer from the 3MF's own profile.
     printer_id: printerId != null ? String(printerId) : undefined,
     ...subPrinterFormFields(subPrinter),
-  }));
+  }, transfer));
 
 // Ask the backend what a 3MF says about itself (which printer it was sliced
 // for, and whether that printer is registered) without storing anything.
-export const inspectThreemf = async (threemf) => {
-  const r = await request("/bundles/inspect", formBody("POST", { threemf }));
+export const inspectThreemf = async (threemf, transfer) => {
+  const r = await request("/bundles/inspect", formBody("POST", { threemf }, transfer));
   return {
     printerProfileName: r.printer_profile_name,
     printerPresetName: r.printer_preset_name || null, // the printer preset (printer profile) it was sliced with
@@ -128,16 +129,16 @@ export const inspectThreemf = async (threemf) => {
 };
 
 // A 3MF version's G-code (.gcode / .bgcode sliced from it), replacing one it had. Resolves to the whole 3MF.
-export const uploadGcode = (versionId, gcode) => request(`/bundles/versions/${versionId}/gcode`, formBody("PUT", { gcode }));
+export const uploadGcode = (versionId, gcode, transfer) => request(`/bundles/versions/${versionId}/gcode`, formBody("PUT", { gcode }, transfer));
 
 // Sends a version's G-code to its 3MF's printer and starts it: { sent, printer }. 409 while the printer is busy.
 export const sendGcode = (versionId) => post(`/bundles/versions/${versionId}/print`);
 
-export const addBundleVersion = ({ bundleId, threemf, gcode, subPrinter = {} }) =>
-  request(`/bundles/${bundleId}/versions`, formBody("POST", { threemf, gcode: gcode || undefined, ...subPrinterFormFields(subPrinter) })); // the G-code is optional
+export const addBundleVersion = ({ bundleId, threemf, gcode, subPrinter = {} }, transfer) =>
+  request(`/bundles/${bundleId}/versions`, formBody("POST", { threemf, gcode: gcode || undefined, ...subPrinterFormFields(subPrinter) }, transfer)); // the G-code is optional
 
-export const addSourceModelVersion = ({ modelId, file, note }) =>
-  request(`/source-models/${modelId}/versions`, formBody("POST", { file, note: note || undefined }));
+export const addSourceModelVersion = ({ modelId, file, note }, transfer) =>
+  request(`/source-models/${modelId}/versions`, formBody("POST", { file, note: note || undefined }, transfer));
 
 // ---- renaming: what a file is shown, searched and downloaded as (the stored file keeps its own name) ----
 export const renameModel = (modelId, name) => request(`/source-models/${modelId}`, jsonBody("PATCH", { name }));

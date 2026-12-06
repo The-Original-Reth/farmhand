@@ -8,6 +8,7 @@ import { c, fs, fixed } from "../theme.js";
 import { useData } from "../data.jsx";
 import { GcodeLine } from "../bundles/GcodeRow.jsx";
 import { useAction } from "../hooks/useAction.js";
+import { useUpload } from "../hooks/useUpload.js";
 import { formatBytes, plural } from "../lib/format.js";
 import { ConfirmDialog, DeleteWarning, Modal, ModalActions } from "../components/common/dialogs.jsx";
 import { Dropzone, TextField } from "../components/common/fields.jsx";
@@ -300,10 +301,11 @@ function GcodeUpload({ project, file, ver, onClose }) {
   const { putProject } = useData();
   const [gcode, setGcode] = useState(null);
   const { busy, error, setError, run } = useAction();
+  const upload = useUpload();
   const submit = () => {
     if (!gcode) return setError("Drop the .gcode or .bgcode file first.");
     run(async () => {
-      putProject(await uploadProjectGcode({ projectId: project.id, fileId: file.id, v: ver.v, gcode }));
+      putProject(await upload.send([gcode], (t) => uploadProjectGcode({ projectId: project.id, fileId: file.id, v: ver.v, gcode }, t)));
       onClose();
     });
   };
@@ -314,7 +316,7 @@ function GcodeUpload({ project, file, ver, onClose }) {
         It goes with <b style={{ color: c.heading }}>v{ver.v}</b>, kept next to its 3MF in the project files folder.
         {ver.gcodeName && <> It replaces <span style={monoText(12, c.textMuted)}>{ver.gcodeName}</span>.</>}
       </div>
-      <ModalActions onClose={onClose} onSubmit={submit} actionLabel="Upload" submitting={busy} errorMsg={error} />
+      <ModalActions onClose={onClose} onSubmit={submit} actionLabel="Upload" submitting={busy} errorMsg={error} upload={upload} />
     </Modal>
   );
 }
@@ -393,19 +395,20 @@ export function UploadDialog({
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(0); // with `many`: which of them is on its way (1, 2...)
   const { busy, error, setError, run } = useAction();
+  const upload = useUpload();
   const files = many ? picked || [] : picked ? [picked] : [];
   const submit = () => {
     if (!files.length) return setError(`Choose the ${kind.noun}${many ? "s" : ""} to upload.`);
     const reason = check?.();
     if (reason) return setError(reason);
-    run(async () => {
+    run(() => upload.batch(files, async () => {
       if (existing) {
-        putProject(await uploadProjectFileVersion({ kind: kind.key, projectId: project.id, fileId: existing.id, file: picked, note }));
+        putProject(await upload.send([picked], (t) => uploadProjectFileVersion({ kind: kind.key, projectId: project.id, fileId: existing.id, file: picked, note }, t)));
       } else {
         for (const [i, f] of files.entries()) {
           setSending(i + 1);
           try {
-            putProject(await uploadProjectFile({ kind: kind.key, projectId: project.id, file: f, note, ...fields, ...fieldsFor?.(f) }));
+            putProject(await upload.send([f], (t) => uploadProjectFile({ kind: kind.key, projectId: project.id, file: f, note, ...fields, ...fieldsFor?.(f) }, t)));
           } catch (e) {
             if (!i) throw e;
             // the ones before it are in: keep only the rest picked, so Upload carries on from this one
@@ -417,7 +420,7 @@ export function UploadDialog({
       }
       await onUploaded?.();
       onClose();
-    });
+    }));
   };
   const next = existing ? existing.versions[0].v + 1 : 1;
   return (
@@ -449,6 +452,7 @@ export function UploadDialog({
         submitting={busy}
         submittingLabel={files.length > 1 ? `Uploading ${sending} of ${files.length}…` : "Uploading…"}
         errorMsg={error}
+        upload={upload}
       />
     </Modal>
   );
