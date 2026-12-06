@@ -1178,7 +1178,7 @@ reason, until it is; **Reconnect** (under the Save location card's Advanced) ret
 one thing it won't keep retrying by itself, so it can't lock the NAS account.)
 
 **A NAS that's slow to answer never freezes Settings.** Settings waits about two seconds for the NAS. If it hasn't
-answered by then, the Save location card says *The NAS is slow to answer*, shows what Farmhand already knows (the share
+answered by then, Settings says *The NAS is slow to answer* at the top, shows what Farmhand already knows (the share
 is *checking…*, and a folder that is the default says *waiting for the NAS…*), and fills in on its own once the NAS
 answers. Opening Settings again while the NAS is still busy doesn't send it any more work.
 

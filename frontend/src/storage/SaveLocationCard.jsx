@@ -30,7 +30,8 @@ const looksNfs = (address) => /^nfs:\/\//i.test(address.trim()) || /^[^/\\]+:\//
 // settings (how it's connected, Reconnect, the workgroup and the SMB / NFS version). Then Save all / Load all settings.
 // shares: the connected shares (the first one fills the address in until a location is saved). copy: useSettingsCopy.
 // onSaved(result): the folders changed (the page reloads; result.configChoice asks about settings already there).
-export function SaveLocationCard({ shares, copy, onSaved, onChangeFolder, refresh = 0 }) {
+// onSlow(message or null): whether its answer was "The NAS is slow to answer…" (StorageSection says so, once for the page)
+export function SaveLocationCard({ shares, copy, onSaved, onChangeFolder, refresh = 0, onSlow = () => {} }) {
   const [location, setLocation] = useState(null); // as the server has it: { address, share, capability, folders }
   const [address, setAddress] = useState("");
   const [username, setUsername] = useState("");
@@ -67,6 +68,7 @@ export function SaveLocationCard({ shares, copy, onSaved, onChangeFolder, refres
   }, [refresh]);
   // The NAS was slow to answer: what's shown is what Farmhand knew without it. Asked again until the NAS has answered.
   useEffect(() => {
+    onSlow(location?.slow || null);
     if (!location?.slow) return undefined;
     const timer = setTimeout(load, SLOW_AGAIN_MS);
     return () => clearTimeout(timer);
@@ -138,11 +140,6 @@ export function SaveLocationCard({ shares, copy, onSaved, onChangeFolder, refres
             <Badge tone="amber">not connected</Badge>
           ))}
       </div>
-      {location?.slow && (
-        <div data-testid="save-location-slow" style={uiText(12, c.amber, { lineHeight: 1.6, marginBottom: 8 })}>
-          {location.slow}
-        </div>
-      )}
       <div style={uiText(12, c.textFaint, { lineHeight: 1.6, marginBottom: 12 })}>
         The one place on your NAS where Farmhand keeps everything. Type its address and login: Farmhand connects to it, and
         uses a folder inside it for each kind of file, making the ones that aren't there yet.

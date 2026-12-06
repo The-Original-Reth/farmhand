@@ -8,7 +8,7 @@ export function settingsRoutes(ctx) {
   const { capability, fail404, farm, location, monthOf, on, prices, projectsDefault, requireConfirm, SCAN_ROOT, scanFolders } = ctx;
 
   // ------------------------------------------------------------------ settings, storage, shares
-  const storageOut = () => ({ browse_root: "/data", stl: location(farm.storage.stl), threemf: location(farm.storage.threemf), project: location(farm.storage.project), outside: { stl: 0, threemf: 0, project: 0 } });
+  const storageOut = () => ({ browse_root: "/data", stl: location(farm.storage.stl), threemf: location(farm.storage.threemf), project: location(farm.storage.project), outside: { stl: 0, threemf: 0, project: 0 }, slow: null });
   const configLocation = () => ({
     path: farm.settingsFolder, is_set: !!farm.settingsFolder,
     status: farm.settingsFolder ? { exists: true, writable: true, marker_ok: true, ready: true } : null,
@@ -67,7 +67,12 @@ export function settingsRoutes(ctx) {
     // the mockup has no other Farmhand sharing its folders: nothing to bring in
     brought_in: { models: [], threemfs: [], projects: [] } }));
 
-  on("GET", "/settings/storage", () => storageOut());
+  on("GET", "/settings/storage", () => {
+    if (!nasSlowNow()) return storageOut();
+    const out = storageOut(); // (MOCK_NAS_SLOW) what the API knows without the NAS: no folder's status
+    const unknown = (l) => ({ ...l, status: Object.fromEntries(Object.keys(l.status).map((k) => [k, null])) });
+    return { ...out, stl: unknown(out.stl), threemf: unknown(out.threemf), project: unknown(out.project), slow: SLOW };
+  });
   on("PUT", "/settings/storage", (_, body) => {
     if ("stl_path" in body) farm.storage.stl = body.stl_path || "/data/storage/source_models";
     if ("threemf_path" in body) farm.storage.threemf = body.threemf_path || "/data/storage/bundles";

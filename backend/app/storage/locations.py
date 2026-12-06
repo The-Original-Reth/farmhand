@@ -25,11 +25,14 @@ def is_inside(path: str | os.PathLike, root: str | os.PathLike) -> bool:
     return p == r or r in p.parents
 
 
-def inside_by_path(root: str | os.PathLike):
+def inside_by_path(root: str | os.PathLike, resolve: bool = True):
     """A test of whether a recorded file's path is in this folder, by its path alone: the folder is resolved once, the
     files never. is_inside resolves both, and resolving a file on the NAS is a lookup there for each folder in its path:
-    for thousands of recorded files (absolute paths already), that kept a slow NAS busy for a minute."""
-    roots = {os.path.normpath(str(root)), os.path.normpath(os.path.realpath(root))}
+    for thousands of recorded files (absolute paths already), that kept a slow NAS busy for a minute. resolve=False:
+    the folder isn't resolved either (taken as it's named), so nothing at all is asked of the NAS."""
+    roots = {os.path.normpath(str(root))}
+    if resolve:
+        roots.add(os.path.normpath(os.path.realpath(root)))
     starts = tuple(r.rstrip(os.sep) + os.sep for r in roots)
 
     def inside(path: str | os.PathLike) -> bool:

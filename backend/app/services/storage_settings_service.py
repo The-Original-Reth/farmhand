@@ -50,15 +50,18 @@ def count_version_files(db: Session, stl: Callable[[str], bool], threemf: Callab
     return n_stl, n_3mf
 
 
-def _outside(root) -> Callable[[str], bool]:
+def _outside(root, resolve: bool = True) -> Callable[[str], bool]:
     """Whether a recorded file's path is outside this folder, by its path alone (storage.inside_by_path)."""
-    inside = storage.inside_by_path(root)
+    inside = storage.inside_by_path(root, resolve)
     return lambda path: not inside(path)
 
 
-def _count_outside(db: Session) -> dict:
-    n_stl, n_3mf = count_version_files(db, _outside(storage.effective_root("stl")), _outside(storage.effective_root("threemf")))
-    return {"stl": n_stl, "threemf": n_3mf, "project": count_project_files(db, _outside(storage.effective_root("project")))}
+def _count_outside(db: Session, roots: dict | None = None) -> dict:
+    """roots given: those folders, taken as they're named (not resolved: nothing is asked of the NAS)."""
+    resolve = roots is None
+    roots = roots or {k: storage.effective_root(k) for k in storage.KINDS}
+    n_stl, n_3mf = count_version_files(db, _outside(roots["stl"], resolve), _outside(roots["threemf"], resolve))
+    return {"stl": n_stl, "threemf": n_3mf, "project": count_project_files(db, _outside(roots["project"], resolve))}
 
 
 def describe(db: Session) -> dict:
@@ -76,6 +79,39 @@ def describe(db: Session) -> dict:
         "threemf": location("threemf"),
         "project": location("project"),
         "outside": _count_outside(db),
+        "slow": None,
+    }
+
+
+UNKNOWN_STATUS = {"exists": None, "writable": None, "marker_ok": None, "ready": None, "free_bytes": None,
+                  "total_bytes": None, "separate_volume": None}
+
+
+def _default_by_name(kind: str) -> Path:
+    """Where this kind goes by default, without asking the NAS: project files beside a chosen STL folder are
+    "Projects" there (default_root looks for that folder, whatever its capitals, on the NAS)."""
+    if kind == "project" and storage.custom_path("stl"):
+        return Path(storage.custom_path("stl")).parent / storage.PROJECTS_FOLDER
+    return storage.local_root() / {"stl": "source_models", "threemf": "bundles", "project": "projects"}[kind]
+
+
+def known(db: Session) -> dict:
+    """describe() as far as it's known without asking the NAS anything (while it's slow to answer,
+    services/nas_wait.py): each folder by its name, its status not known yet (every field None); the files outside
+    them counted by their recorded paths, as always."""
+    roots = {k: Path(storage.custom_path(k) or _default_by_name(k)) for k in storage.KINDS}
+
+    def location(kind: str) -> dict:
+        return {"path": str(roots[kind]), "default_path": str(_default_by_name(kind)),
+                "is_default": storage.custom_path(kind) is None, "status": dict(UNKNOWN_STATUS)}
+
+    return {
+        "browse_root": str(storage.browse_root()),
+        "stl": location("stl"),
+        "threemf": location("threemf"),
+        "project": location("project"),
+        "outside": _count_outside(db, roots),
+        "slow": None,
     }
 
 
