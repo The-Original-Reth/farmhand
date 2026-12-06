@@ -73,14 +73,14 @@ export function TileTick({ name, checked, onTick }) {
   );
 }
 
-// Above the tiles: Select all (those on view), and once some are picked, how many, Move to… and Clear. It stays at the
-// top of the window while the STLs scroll under it. `notice` is what the last move did.
+// Above the tiles, right under the STL files heading: Select all (those on view), and once some are picked, how many,
+// Move to… and Clear. It scrolls away with the list like the rest of the page. `notice` is what the last move did.
 export function SelectionBar({ count, shownCount, allShownPicked, onSelectAll, onMove, onClear, notice }) {
   return (
     <div
       data-testid="stl-selection-bar"
       style={{
-        position: "sticky", top: 0, zIndex: 2, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
+        display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
         padding: "6px 10px", minHeight: 34, background: c.panelAlt, border: `1px solid ${count ? c.amber : c.border}`, borderRadius: 4,
       }}
     >
