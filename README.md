@@ -69,11 +69,12 @@ sudo git config --global credential.helper store
 In the Farmhand folder:
 
 ```bash
-sudo docker compose up -d --build
+sudo sh update.sh
 ```
 
-The first time takes a few minutes (longer on a Raspberry Pi) while everything is built. Then check that all
-four containers say **running**:
+It downloads Farmhand's server and web page, ready-made for this exact version (for a 64-bit PC or a Raspberry Pi
+alike), and starts everything. The first time takes a few minutes. At the end it lists the containers: all four
+should say **running**. To check again later:
 
 ```bash
 sudo docker compose ps
@@ -144,9 +145,18 @@ When there's a new version, run this in the Farmhand folder:
 sudo sh update.sh
 ```
 
-It downloads the newest version, then rebuilds and starts **all** the containers together
-(`docker compose up -d --build --remove-orphans`), so a part added in a new version is never left out, and lists
-them at the end: all four should say **running**. Your data is kept. Then reload Farmhand in the browser.
+It downloads the newest version (`git pull`), then the ready-made server and web page images published for exactly
+that version (from GitHub's container registry, `ghcr.io/the-original-reth/farmhand-api` and `farmhand-web`), and
+starts **all** the containers together (`docker compose up -d --remove-orphans`), so a part added in a new version is
+never left out. It lists them at the end: all four should say **running**. Your data is kept. Then reload Farmhand in
+the browser. Running it again does no harm.
+
+- A version only just released may not have its images ready yet (they're built in the ten or so minutes after it
+  appears on GitHub). Then `update.sh` says so and builds that one here instead, as it always used to, which takes a
+  few minutes (longer on a Raspberry Pi). Nothing else is needed: the next update downloads again.
+- If you've changed files in `backend/` or `frontend/` yourself, `update.sh` builds both here, so your changes are in.
+- The version in use is the `FARMHAND_TAG` line in the `.env` file in the Farmhand folder, which `update.sh` writes.
+  Older Farmhand images are removed afterwards to save space.
 
 (A Farmhand downloaded before `update.sh` existed needs `sudo git pull` once first.)
 
@@ -1313,6 +1323,10 @@ Backend (FastAPI/SQLAlchemy/PostgreSQL) in `backend/`, frontend (React/Vite) in 
 docker compose up --build
 ```
 
+`--build` builds the server and web page from your copy of the code (under the published images' names, so the
+newest build is what runs); without it, `docker compose up` downloads the published images instead (see "Images"
+below).
+
 - Frontend: **http://localhost:3636**
 - API: **http://localhost:4545** (docs at `/docs`)
 - Postgres: `localhost:2727` (user/pass/db all `farmhand`). Inside Docker the API reaches it at `db:5432`.
@@ -1359,8 +1373,24 @@ frontend/    React + Vite, talks to the backend over HTTP
   src/       the app: one folder per area (models, bundles, printers, power, storage, notes, compare, …)
   mock/      the fake backend for mockup mode
 docker-compose.yml   brings up all four containers together
-update.sh            pulls the newest version and restarts every container
+update.sh            pulls the newest version and its images, and restarts every container
+.github/workflows/   tests.yml (every pull request), images.yml (the published images)
 ```
+
+### Images
+
+`.github/workflows/images.yml` builds the server (`backend/`) and the web page (`frontend/`) for linux/amd64 and
+linux/arm64 and publishes them as `ghcr.io/the-original-reth/farmhand-api` and `ghcr.io/the-original-reth/farmhand-web`:
+
+- On every push to main, once the tests (`tests.yml`, run from it) pass: tagged `sha-<first 7 characters of the
+  commit>`, `main` and `latest`. `update.sh` pulls the `sha-` tag of the commit it has checked out, so the images
+  always match the code, the compose file and the settings beside them; `latest` is only what a plain
+  `docker compose up` gets before `update.sh` has ever run.
+- On a version tag `v1.2.3`, also `1.2.3` and `1.2`.
+- On a pull request that changes either image, both are built for both architectures as a check, and not published.
+
+`docker-compose.yml` names each image and keeps its `build:`, so the same file either pulls (`docker compose pull`) or
+builds here (`docker compose build`, `up --build`).
 
 ### Local dev without Docker
 

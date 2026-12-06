@@ -1,7 +1,10 @@
-FROM node:22-alpine AS build
+# The built page is the same for every processor, so it's built once on the machine doing the build ($BUILDPLATFORM)
+# and only the nginx stage below is per architecture (amd64, arm64): no slow emulated npm build for the arm64 image.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS build
 WORKDIR /app
-COPY package.json ./
-RUN npm install
+# The versions package-lock.json names, as CI's tests use them
+COPY package.json package-lock.json ./
+RUN npm ci
 COPY . .
 
 # Left unset by default on purpose: the app detects the right API host at

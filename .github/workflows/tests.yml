@@ -1,19 +1,21 @@
-# The checks every pull request (and every push to main) must pass: the backend's tests and the frontend's build and
-# checks. Read-only: no secrets, nothing deployed. Keep each job's versions in step with its Dockerfile.
+# The checks every pull request must pass: the backend's tests and the frontend's build and checks. Read-only: no
+# secrets, nothing deployed. Keep each job's versions in step with its Dockerfile.
+# Pushes to main and version tags run these too, from images.yml, which publishes the images only once they pass.
 name: Tests
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push to the same pull request or branch replaces a run still going.
+# A newer push to the same pull request replaces a run still going. When images.yml runs these, github.workflow is
+# "Images", so the two never share a group, and every commit on main is tested in turn.
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:

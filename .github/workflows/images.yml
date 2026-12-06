@@ -1,0 +1,111 @@
+# Farmhand's two images, built for linux/amd64 and linux/arm64 (a Raspberry Pi) and published on GitHub Container
+# Registry, so `update.sh` pulls them instead of building on the farm's computer:
+#   ghcr.io/the-original-reth/farmhand-api   (backend/)
+#   ghcr.io/the-original-reth/farmhand-web   (frontend/)
+#
+# Tags: every push to main publishes `sha-<7-char commit>` (what update.sh pulls, so the images always match the
+# checkout), `main` and `latest`. A version tag `v1.2.3` also publishes `1.2.3` and `1.2`.
+#
+# Nothing is published unless the tests pass: on main and on version tags this workflow runs tests.yml itself first
+# (as a reusable workflow) and only then pushes. On a pull request that touches what goes into an image, both images
+# are built for both architectures as a check, and nothing is pushed (tests.yml checks the PR on its own).
+name: Images
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - backend/**
+      - frontend/**
+      - docker-compose.yml
+      - .github/workflows/images.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces a run still going; on main every commit is published in turn.
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    name: Tests
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/tests.yml
+    permissions:
+      contents: read
+
+  check:
+    name: Build ${{ matrix.image }} (no push)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api, web]
+        include:
+          - image: api
+            context: backend
+          - image: web
+            context: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64,linux/arm64
+          push: false
+          cache-from: type=gha,scope=farmhand-${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=farmhand-${{ matrix.image }}
+
+  publish:
+    name: Publish ${{ matrix.image }}
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api, web]
+        include:
+          - image: api
+            context: backend
+          - image: web
+            context: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/the-original-reth/farmhand-${{ matrix.image }}
+          # sha-<7 chars> must stay as it is: update.sh pulls exactly that tag for the commit it has checked out.
+          tags: |
+            type=sha,format=short,prefix=sha-
+            type=ref,event=branch
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=farmhand-${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=farmhand-${{ matrix.image }}
