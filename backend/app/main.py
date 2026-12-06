@@ -29,7 +29,7 @@ app = FastAPI(
         "Catalogs and versions a 3D print farm's files (STL models, the 3MFs sliced from them, G-code, projects) and "
         "talks to its printers (Klipper/Moonraker, Prusa/PrusaLink): print history, power, maintenance, sending prints."
     ),
-    version="1.1.0",
+    version="1.1.1",
 )
 
 # Dev-friendly CORS: the frontend runs on its own port (3636), a different
