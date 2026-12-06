@@ -17,6 +17,14 @@ import { streamControlRoutes } from "./routes/streamControl.js";
 import { statsRoutes } from "./routes/stats.js";
 import { printerPageRequest } from "./printerPages.js";
 
+// Uploads are taken slowly, as from a NAS over a busy network, so the page's upload progress bar can be seen moving:
+// the body is read at UPLOAD_BYTES_PER_SECOND, then the answer waits UPLOAD_PROCESSING_MS (the "Processing…" part,
+// while the real server saves the file and draws its previews). A file of 20 MB or more shows it best: a smaller
+// one fits in the network's own buffers and is "sent" at once.
+const UPLOAD_BYTES_PER_SECOND = 4 * 1024 * 1024;
+const UPLOAD_PROCESSING_MS = 1500;
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
 export function mockApi() {
   const ctx = createCore();
   for (const add of [projectsRoutes, printersRoutes, libraryRoutes, printingRoutes, statsRoutes, settingsRoutes, filesRoutes, pluginsRoutes, streamControlRoutes, backupsRoutes]) Object.assign(ctx, add(ctx));
@@ -73,13 +81,18 @@ export function mockApi() {
               return send(200, `Farmhand mockup: ${name} would open here. The real file comes from the real backend.\n`, "text/plain");
             }
           }
+          const upload = (req.headers["content-type"] || "").includes("multipart/form-data");
           const chunks = [];
-          for await (const chunk of req) chunks.push(chunk);
+          for await (const chunk of req) {
+            chunks.push(chunk);
+            if (upload) await pause((chunk.length / UPLOAD_BYTES_PER_SECOND) * 1000); // read slowly (see the top)
+          }
+          if (upload) await pause(UPLOAD_PROCESSING_MS);
           const raw = Buffer.concat(chunks).toString("utf-8");
           let body = {};
           if (raw && (req.headers["content-type"] || "").includes("application/json")) body = JSON.parse(raw);
           // an upload: only the names of the files sent, and its text fields, are kept (the mockup doesn't store files)
-          if ((req.headers["content-type"] || "").includes("multipart/form-data")) {
+          if (upload) {
             body = {
               files: [...raw.matchAll(/filename="([^"]*)"/g)].map((m) => m[1]),
               fields: Object.fromEntries([...raw.matchAll(/name="([^"]+)"\r\n\r\n([^\r]*)\r\n/g)].map((m) => [m[1], m[2]])),

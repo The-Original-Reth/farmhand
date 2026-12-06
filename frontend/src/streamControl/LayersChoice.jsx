@@ -4,6 +4,8 @@ import { c } from "../theme.js";
 import { headerButton, uiText } from "../styles.js";
 import { uploadStreamPictures } from "../api.js";
 import { box, help, label12 } from "./streamStyles.js";
+import { useUpload } from "../hooks/useUpload.js";
+import { UploadProgress } from "../components/common/UploadProgress.jsx";
 import { ColourPick, FontPick, fontLabel } from "./controls.jsx";
 import { MAX_LAYERS, isBlank, layersChange, layersOf, newPicture, newText, slideLabel } from "./shapes.js";
 
@@ -15,6 +17,7 @@ import { MAX_LAYERS, isBlank, layersChange, layersOf, newPicture, newText, slide
 // text only (written over the camera).
 export function LayersChoice({ card, setCard, media, slideName, fonts, streamText, ask, busy, layer, setLayer, camera = false }) {
   const input = useRef(null);
+  const sending = useUpload();
   const [adding, setAdding] = useState(false); // choosing the picture to add
   const layers = layersOf(card, slideName) || [];
   const set = (next) => setCard(layersChange(card, slideName, next));
@@ -32,7 +35,7 @@ export function LayersChoice({ card, setCard, media, slideName, fonts, streamTex
   const upload = async (files) => {
     if (!files.length) return;
     const before = new Set(media.images);
-    const p = await ask("picture", () => uploadStreamPictures(files));
+    const p = await ask("picture", () => sending.send(files, (t) => uploadStreamPictures(files, t)));
     input.current.value = "";
     const added = p?.media.images.find((n) => !before.has(n));
     if (added) add(newPicture(added));
@@ -71,6 +74,7 @@ export function LayersChoice({ card, setCard, media, slideName, fonts, streamTex
           </button>
         </div>
       )}
+      <UploadProgress upload={sending} style={{ marginBottom: 0 }} />
       {layers.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
           {layers.map((l, i) => (

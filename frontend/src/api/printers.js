@@ -193,7 +193,7 @@ export const getStatusReporters = () => request("/printers/status-reporters");
 export const getPrusaLinkPassword = async (printerId) => (await request(`/printers/${printerId}/prusalink/password`)).password;
 
 // A sliced .bgcode / .gcode: put on the printer's USB drive and printed. 409 while the printer is busy.
-export const sendPrint = (printerId, file) => request(`/printers/${printerId}/prusalink/print`, formBody("POST", { file }));
+export const sendPrint = (printerId, file, transfer) => request(`/printers/${printerId}/prusalink/print`, formBody("POST", { file }, transfer));
 
 // ---- a printer's Moonraker: connection, print history (Farmhand's copy), statistics, maintenance ----
 // A printer that can't be reached answers 502 with { detail, kind } (no_address | unreachable | unauthorized | ...).

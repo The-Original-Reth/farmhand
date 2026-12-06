@@ -219,6 +219,11 @@ sudo docker compose down -v
 - Uploading an STL/OBJ/STEP model, or a 3MF to an existing model or a new one. Dropping a 3MF reads its
   embedded printer profile: if that printer is registered it's used automatically; if not, you choose between
   creating it from the file (named exactly as the profile, so later uploads match) or picking an existing one
+- **Upload progress.** Every upload (models, 3MFs, G-code, project files, a BOM, a print sent to a Prusa,
+  Stream control's pictures and music) shows a progress bar while it goes: the file's name, how much is sent of
+  its size and how much is left, and with several files which one of how many and how far along all of them are.
+  **Cancel upload** stops it while it's being sent. Once it's all sent the bar says **Processing…** while Farmhand
+  saves the file (to the NAS) and draws its previews; if the upload fails, the bar goes and the reason is shown.
 - **Version numbers in names.** A new 3MF version is saved as `Goldfish ver 1.3mf`, the next one as
   `Goldfish ver 2.3mf` (a "ver N" the uploaded name already ends with is replaced, not added to). Files
   uploaded before this keep their names.
@@ -1367,7 +1372,9 @@ maintenance…) last until the mockup restarts; **Reset sample data** (in the si
 printers' own web pages are stand-ins the mockup serves (`frontend/mock/printerPages.js`): VT 1190's Mainsail and the
 Core One's PrusaLink show inside Farmhand, V2 BOG's Fluidd refuses to be shown inside another page, and MK4 Shelf's
 never answers. Things that
-need real files or hardware (uploading, mounting a NAS) answer "not available in the mockup". The fake backend
+need real files or hardware (uploading, mounting a NAS) answer "not available in the mockup". Uploads are read
+slowly (about 4 MB a second, then a moment's "processing"; `frontend/mock/server.js`) so the upload progress bar can
+be seen: pick a file of 20 MB or more (smaller ones are sent at once). The fake backend
 lives in `frontend/mock/` and is never part of a build or the Docker image. `npm run check:mock` checks it answers
 every route the real API has (listed in `frontend/mock/api-routes.json`, which `python -m app.api_routes` in
 `backend/` rewrites, and a backend test keeps current).
