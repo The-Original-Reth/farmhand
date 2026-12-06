@@ -1,5 +1,6 @@
 // Projects: their own files, the models, 3MFs and printers they use, their BOM, and Scan projects.
 import { API_BASE, del, fmtDate, formBody, jsonBody, post, request } from "./client.js";
+import { isPicture } from "../projects/pictures.js";
 
 // A project's own files of one kind ("cad" / "stl"): each with every version, newest first, with where to download it
 // and its preview (null when none could be made)
@@ -22,6 +23,9 @@ const normalizeProjectFiles = (projectId, kind, files) =>
         download: `${base}/download`,
         view: `${base}/view`, // opened in the browser (a PDF, a picture...), not saved
         preview: v.has_preview ? `${base}/preview?v=${encodeURIComponent(v.uploaded_at)}` : null,
+        // a document that's a picture (PNG, JPG, GIF, WebP, BMP, AVIF, SVG): the picture itself, full size, which the
+        // browser may keep (a version's file never changes), so it's fetched from the share only once
+        picture: kind === "doc" && isPicture(v.filename) ? `${base}/view?r=${encodeURIComponent(v.uploaded_at)}` : null,
         gcodeName: v.gcode_name || null, // a 3MF version's G-code, if it has one
         gcodeDownload: v.gcode_name ? `${base}/gcode` : null,
       };

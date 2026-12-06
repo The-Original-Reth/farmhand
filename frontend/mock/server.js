@@ -28,7 +28,7 @@ const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 export function mockApi() {
   const ctx = createCore();
   for (const add of [projectsRoutes, printersRoutes, libraryRoutes, printingRoutes, statsRoutes, settingsRoutes, filesRoutes, pluginsRoutes, streamControlRoutes, backupsRoutes]) Object.assign(ctx, add(ctx));
-  const { routes, resetFarm, fileRoutes, downloadRoutes, fileVersion, pluginPageRequest } = ctx;
+  const { routes, resetFarm, fileRoutes, downloadRoutes, fileVersion, viewPicture, pluginPageRequest } = ctx;
 
   // ------------------------------------------------------------------ the Vite plugin
   return {
@@ -76,8 +76,11 @@ export function mockApi() {
             // a project file opened in the browser: shown (as the real one is), here as a stand-in
             const view = url.pathname.match(/^\/projects\/(\d+)\/(doc|cad|stl|threemf)\/(\d+)\/versions\/(\d+)\/view$/);
             if (view) {
-              const name = fileVersion(view[1], view[2], view[3], view[4]).filename;
+              const ver = fileVersion(view[1], view[2], view[3], view[4]);
+              const name = ver.filename;
+              const picture = view[2] === "doc" ? viewPicture(ver) : null; // a picture document: the picture (404 when it's gone)
               res.setHeader("Content-Disposition", `inline; filename="${name}"`);
+              if (picture) return send(200, picture.body, picture.type);
               return send(200, `Farmhand mockup: ${name} would open here. The real file comes from the real backend.\n`, "text/plain");
             }
           }

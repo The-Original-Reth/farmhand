@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
@@ -10,7 +12,8 @@ from ..schemas.project import BomOut, FileOrder, FolderIn, PartIn, PartUpdate, P
 from ..services import project_files, project_parts, project_scan, project_service
 from ..services.project_files import CAD, DOC, STL, THREEMF, Kind
 from ..services.project_service import out
-from .common import preview_response, require_confirm, require_readable
+from .. import storage
+from .common import PICTURE_TYPES, SVG_HEADERS, preview_response, require_confirm, require_readable
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -247,18 +250,21 @@ def _file_routes(kind: Kind) -> None:
         return FileResponse(v.file_path, filename=v.filename)
 
     @router.get(f"{base}/versions/{{version}}/view", name=f"view_{kind.key}_version")
-    def view(project_id: int, file_id: int, version: int, db: Session = Depends(get_db)):
+    def view(project_id: int, file_id: int, version: int, request: Request, db: Session = Depends(get_db)):
         """
         The file to open in the browser (a PDF, a picture, a text file shows there; anything else downloads). Sandboxed:
-        an uploaded web page or SVG is shown, but nothing in it runs.
+        an uploaded web page or SVG is shown, but nothing in it runs. A picture is always sent as the kind of picture it
+        is (the page shows it full size), and asked for with ?r=<its revision> the browser may keep it, so it's read
+        from the share once.
         """
         with answer_errors():
             v = project_files.require_version(db, kind, project_id, file_id, version)
         require_readable(v.file_path)
-        return FileResponse(
-            v.file_path, filename=v.filename, content_disposition_type="inline",
-            headers={"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"},
-        )
+        picture = PICTURE_TYPES.get(os.path.splitext(v.filename)[1].lower())
+        headers = SVG_HEADERS if picture == "image/svg+xml" else {"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"}
+        if picture:
+            headers = {**headers, **storage.preview_cache_headers(request.query_params)}
+        return FileResponse(v.file_path, filename=v.filename, media_type=picture, content_disposition_type="inline", headers=headers)
 
     @router.get(f"{base}/versions/{{version}}/preview", name=f"{kind.key}_version_preview")
     def preview(project_id: int, file_id: int, version: int, request: Request, db: Session = Depends(get_db)):
