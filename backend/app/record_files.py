@@ -88,10 +88,22 @@ def relative_to(path: str | None, base: Path) -> str | None:
     mounted somewhere else), else as it is."""
     if not path:
         return None
+    rel = relative_by_path(path, base)
+    if rel is not None:
+        return rel
     try:
         return Path(path).resolve().relative_to(base.resolve()).as_posix()
     except ValueError:
         return path
+
+
+def relative_by_path(path: str, base: Path) -> str | None:
+    """A file's place in `base` by its path alone (None when its path doesn't start with base's): recorded paths are
+    absolute already, and resolving each one is a lookup on the NAS for every folder in it."""
+    p, b = os.path.normpath(str(path)), os.path.normpath(str(base))
+    if not p.startswith(b.rstrip(os.sep) + os.sep):
+        return None
+    return Path(os.path.relpath(p, b)).as_posix()
 
 
 def resolve_from(base: Path, where) -> Path | None:

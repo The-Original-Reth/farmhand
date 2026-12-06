@@ -51,15 +51,9 @@ def count_version_files(db: Session, stl: Callable[[str], bool], threemf: Callab
 
 
 def _outside(root) -> Callable[[str], bool]:
-    """Whether a recorded file's path is outside this folder, by its path alone: the folder is resolved once, the files
-    never (each lookup is a round trip to the NAS, and there are hundreds), as recorded paths are absolute already."""
-    roots = {os.path.normpath(str(root)), os.path.realpath(str(root))}
-
-    def outside(path: str) -> bool:
-        p = os.path.normpath(path)
-        return not any(p == r or p.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
-
-    return outside
+    """Whether a recorded file's path is outside this folder, by its path alone (storage.inside_by_path)."""
+    inside = storage.inside_by_path(root)
+    return lambda path: not inside(path)
 
 
 def _count_outside(db: Session) -> dict:

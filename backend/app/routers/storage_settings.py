@@ -11,7 +11,7 @@ from ..errors import answer_errors
 from ..mounts import MountError
 from ..schemas.network_share import FolderCreate, NetworkShareCreate, NetworkShareOut, NetworkShareUpdate, SharesOut
 from ..schemas.storage import BrowseOut, MigrationResult, SaveLocationIn, StorageSettingsOut, StorageSettingsUpdate
-from ..services import config_service, network_shares_service, save_location_service, storage_settings_service
+from ..services import config_service, nas_wait, network_shares_service, save_location_service, storage_settings_service
 from .common import require_confirm
 
 router = APIRouter(prefix="/settings/storage", tags=["storage"])
@@ -33,9 +33,10 @@ def update_storage_settings(payload: StorageSettingsUpdate, db: Session = Depend
 
 @router.get("/save-location")
 def get_save_location(db: Session = Depends(get_db)):
-    """The save location as typed (null until set) and the folder each kind of file goes to: {address, folders: {stl,
-    threemf, project, farm_cost, config}}."""
-    return save_location_service.describe(db)
+    """The save location as typed (null until set) and the folder each kind of file goes to: {address, share,
+    capability, folders: {stl, threemf, project, farm_cost, config, backups}, slow}. Never waits more than a couple of
+    seconds for the NAS: then slow says so, and what's known without it is answered (services/nas_wait.py)."""
+    return _within_limit("save-location", db, save_location_service.describe, save_location_service.known)
 
 
 @router.put("/save-location")
@@ -89,7 +90,14 @@ def _share_errors():
 
 @router.get("/shares", response_model=SharesOut)
 def list_shares(db: Session = Depends(get_db)):
-    return network_shares_service.list_shares(db)
+    """The shares, each connected or not. Like save-location, never waits long for the NAS (slow)."""
+    return _within_limit("shares", db, network_shares_service.list_shares,
+                         lambda own: network_shares_service.list_shares(own, look=False))
+
+
+def _within_limit(key: str, db: Session, work, known) -> dict:
+    out, slow = nas_wait.answer(key, db, work, known)
+    return {**out, "slow": nas_wait.SLOW} if slow else out
 
 
 @router.post("/shares", response_model=NetworkShareOut, status_code=201)

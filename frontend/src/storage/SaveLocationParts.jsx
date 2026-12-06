@@ -36,8 +36,12 @@ export function ShareSettings({ share, reconnect, reconnecting, nfs, domain, set
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
         {share ? (
           <>
-            <span style={uiText(12, share.mounted ? c.green : c.amber, { lineHeight: 1.5, flex: "1 1 260px" })}>
-              {share.mounted ? `Connected to ${share.address}` : `Not connected${share.error ? `: ${share.error}` : "."}`}
+            <span style={uiText(12, share.mounted ? c.green : share.mounted === null ? c.textMuted : c.amber, { lineHeight: 1.5, flex: "1 1 260px" })}>
+              {share.mounted
+                ? `Connected to ${share.address}`
+                : share.mounted === null // (the NAS is slow to answer: not known yet)
+                  ? `Checking the connection to ${share.address}…`
+                  : `Not connected${share.error ? `: ${share.error}` : "."}`}
               <span style={{ color: c.textFaint }}> · mounted at </span>
               <span style={monoText(12, c.textMuted)}>{share.mountPoint}</span>
             </span>
@@ -77,7 +81,7 @@ export function SaveLocationFolders({ location, shares, onChangeFolder, btn }) {
             title={location.folders[key] ? `Inside Farmhand's container: ${location.folders[key]}` : undefined}
             style={monoText(12, location.folders[key] ? c.heading : c.textFaint, { minWidth: 0, overflowWrap: "anywhere", flex: "1 1 200px" })}
           >
-            {networkPath(location.folders[key], shares) || `not set yet (${name})`}
+            {networkPath(location.folders[key], shares) || (location.slow ? "waiting for the NAS…" : `not set yet (${name})`)}
           </span>
           {onChangeFolder && (
             <button

@@ -85,6 +85,12 @@ export function StorageSection({ onSettingsRestored, plugins = [], onOpenPluginP
     setInfo(storageInfo);
     setSharesInfo(sharesData);
   };
+  // The NAS was slow to answer: the shares as known without it (connected or not: not known yet). Asked again until it answers.
+  useEffect(() => {
+    if (!sharesInfo?.slow) return undefined;
+    const timer = setTimeout(() => getShares().then(setSharesInfo).catch(() => {}), 3000);
+    return () => clearTimeout(timer);
+  }, [sharesInfo]);
   const copy = useSettingsCopy({ initialInfo: configInfo, shares: sharesInfo?.shares || [], onSettingsRestored, reloadAll });
   useEffect(() => setFolderChanges((n) => n + 1), [copy.info?.path, copy.info?.isSet]); // (the settings folder changed)
 

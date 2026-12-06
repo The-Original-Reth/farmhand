@@ -81,7 +81,8 @@ def describe(db: Session) -> dict:
     """
     The save location as typed (null until it's set), its share as the shares list shows one (connected or not, why
     not, its login without the password, SMB version...; null until set), whether this container may mount shares at
-    all, and the folder each kind of file goes to now.
+    all, the folder each kind of file goes to now, and slow: None (services/nas_wait.py sets it when the NAS was too
+    slow to answer, and answers known() instead).
     """
     config_path = config_service.location_path(db)
     address = app_settings.get(db, KEY)
@@ -98,6 +99,28 @@ def describe(db: Session) -> dict:
             "config": config_path,
             "backups": config_backups.location_info(db)["path"],
         },
+        "slow": None,
+    }
+
+
+def known(db: Session) -> dict:
+    """describe() as far as it's known without asking the NAS anything (while it's slow to answer): the share's
+    `mounted` is None, and a folder is the one chosen, or None where it's a default (found on the NAS)."""
+    address = app_settings.get(db, KEY)
+    row = _share_of(db, address)
+    return {
+        "address": address,
+        "share": network_shares_service.share_out(db, row, look=False) if row else None,
+        "capability": mounts.mount_capability(),
+        "folders": {
+            "stl": str(storage.effective_root("stl")) if storage.custom_path("stl") else None,
+            "threemf": str(storage.effective_root("threemf")) if storage.custom_path("threemf") else None,
+            "project": storage.custom_path("project"),
+            "farm_cost": app_settings.get(db, farm_cost.KEY_LOCATION),
+            "config": app_settings.get(db, config_service.KEY_LOCATION),
+            "backups": app_settings.get(db, config_backups.KEY_LOCATION),
+        },
+        "slow": None,
     }
 
 

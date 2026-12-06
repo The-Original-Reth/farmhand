@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, Request
 
-from .services import config_service, library_records, project_records
+from .services import config_service, library_records, nas_wait, project_records
 
 MUTATING = ("POST", "PUT", "PATCH", "DELETE")
 
@@ -24,6 +24,7 @@ def install(app: FastAPI) -> None:
 
 
 def changed(path: str) -> None:
+    nas_wait.forget()  # (Settings' answers kept for a few seconds: worked out again, as they are now)
     scope = _what_changed(path)
     if scope is not None:
         config_service.request_mirror(scope)

@@ -1,5 +1,6 @@
 // Settings, the Storage page and network shares.
 import { withNewAverage } from "../../src/lib/energyPrice.js";
+import { nasSlowNow, shareNotKnown, SLOW } from "../nasSlow.js";
 import { notInMockup, nowUnix } from "../core.js";
 import { iso } from "../data.js";
 
@@ -81,7 +82,8 @@ export function settingsRoutes(ctx) {
   });
   on("POST", "/settings/storage/folders", () => { throw notInMockup("Making folders"); });
   on("POST", "/settings/storage/migrate", () => ({ moved_stl: 0, moved_threemf: 0, moved_project: 0, missing: [], failed: [] }));
-  on("GET", "/settings/storage/shares", () => ({ shares: farm.shares, capability }));
+  on("GET", "/settings/storage/shares", () =>
+    nasSlowNow() ? { shares: farm.shares.map(shareNotKnown), capability, slow: SLOW } : { shares: farm.shares, capability, slow: null });
   on("POST", "/settings/storage/shares", () => { throw notInMockup("Connecting a network share"); });
   on("PATCH", "/settings/storage/shares/:id", () => { throw notInMockup("Changing a network share"); });
   on("POST", "/settings/storage/shares/:id/connect", ({ id }) => farm.shares.find((s) => s.id === Number(id)) || fail404("Share not found"));

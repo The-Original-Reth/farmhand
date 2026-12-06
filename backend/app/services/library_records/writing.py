@@ -23,9 +23,16 @@ def _record_folder(paths: list[tuple[str | None, int]], owner_id: int, root: Pat
     for path, version in paths:
         if path and storage.is_managed_layout(path, owner_id, version):
             return Path(path).parent.parent
-    base = root.resolve()
+    base = None
     for path, _ in paths:
+        rel = record_files.relative_by_path(path, root) if path else None
+        if rel is not None:  # by its path alone: no lookup on the NAS
+            parts = Path(rel).parts
+            if len(parts) >= 2 and not parts[0].startswith("."):
+                return root / parts[0]
+            continue
         try:
+            base = base or root.resolve()
             parts = Path(path).resolve().relative_to(base).parts if path else ()
         except (OSError, ValueError):
             continue
