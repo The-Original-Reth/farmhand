@@ -19,6 +19,9 @@ const normalizeStorage = (r) => ({
   threemf: normalizeLocation(r.threemf),
   project: normalizeLocation(r.project), // project files: each project's own files (its CAD files)
   outside: r.outside, // { stl, threemf, project }: versions whose files are still outside the selected locations
+  // "The NAS is slow to answer…" when the API gave up waiting on the NAS: each folder's status is then all null (not
+  // known yet); ask again in a few seconds
+  slow: r.slow || null,
 });
 
 export const getStorageSettings = async () => normalizeStorage(await request("/settings/storage"));

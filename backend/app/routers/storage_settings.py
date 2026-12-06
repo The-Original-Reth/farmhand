@@ -19,7 +19,8 @@ router = APIRouter(prefix="/settings/storage", tags=["storage"])
 
 @router.get("", response_model=StorageSettingsOut)
 def get_storage_settings(db: Session = Depends(get_db)):
-    return storage_settings_service.describe(db)
+    """Where each kind of file goes and whether it's ready. Like save-location, never waits long for the NAS (slow)."""
+    return _within_limit("storage", db, storage_settings_service.describe, storage_settings_service.known)
 
 
 @router.put("", response_model=StorageSettingsOut)

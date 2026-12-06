@@ -59,6 +59,8 @@ function MoveResult({ result }) {
   );
 }
 
+const SLOW_AGAIN_MS = 3000; // how soon an answer is asked for again after the NAS was slow to answer
+
 export function StorageSection({ onSettingsRestored, plugins = [], onOpenPluginPage, onOpenPlugins }) {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState(null);
@@ -67,6 +69,7 @@ export function StorageSection({ onSettingsRestored, plugins = [], onOpenPluginP
   const [moveResult, setMoveResult] = useState(null);
   const [sharesInfo, setSharesInfo] = useState(null);
   const [configInfo, setConfigInfo] = useState(null); // where the settings copy goes, as first loaded
+  const [locationSlow, setLocationSlow] = useState(null); // the save location's answer: "The NAS is slow to answer…"
   const [folderChanges, setFolderChanges] = useState(0); // a folder was changed: the save location's list reads them again
 
   useEffect(() => {
@@ -88,9 +91,16 @@ export function StorageSection({ onSettingsRestored, plugins = [], onOpenPluginP
   // The NAS was slow to answer: the shares as known without it (connected or not: not known yet). Asked again until it answers.
   useEffect(() => {
     if (!sharesInfo?.slow) return undefined;
-    const timer = setTimeout(() => getShares().then(setSharesInfo).catch(() => {}), 3000);
+    const timer = setTimeout(() => getShares().then(setSharesInfo).catch(() => {}), SLOW_AGAIN_MS);
     return () => clearTimeout(timer);
   }, [sharesInfo]);
+  // and the folders the same way (each one's status not known yet)
+  useEffect(() => {
+    if (!info?.slow) return undefined;
+    const timer = setTimeout(() => getStorageSettings().then(setInfo).catch(() => {}), SLOW_AGAIN_MS);
+    return () => clearTimeout(timer);
+  }, [info]);
+  const slow = info?.slow || sharesInfo?.slow || locationSlow; // said once, whichever answer it was
   const copy = useSettingsCopy({ initialInfo: configInfo, shares: sharesInfo?.shares || [], onSettingsRestored, reloadAll });
   useEffect(() => setFolderChanges((n) => n + 1), [copy.info?.path, copy.info?.isSet]); // (the settings folder changed)
 
@@ -111,11 +121,17 @@ export function StorageSection({ onSettingsRestored, plugins = [], onOpenPluginP
     <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 820 }}>
       {/* Farmhand's own settings first, under its name; then each plugin's, under the plugin's name (PluginSettings) */}
       <SettingsHeading>Farmhand</SettingsHeading>
+      {slow && (
+        <div data-testid="storage-nas-slow" style={uiText(12, c.amber, { lineHeight: 1.6, border: `1px solid ${c.amberBorder}`, background: c.amberDim, borderRadius: 4, padding: "8px 12px" })}>
+          {slow}
+        </div>
+      )}
       {/* The save location: one place on the NAS for everything, then Save all and Load all settings */}
       <SaveLocationCard
         shares={sharesInfo.shares}
         copy={copy}
         refresh={folderChanges}
+        onSlow={setLocationSlow}
         onChangeFolder={(key) => (key === "config" ? copy.choose() : setPicker(key))}
         onSaved={async (r) => {
           await reloadAll();

@@ -191,3 +191,35 @@ def test_a_first_copy_from_the_nas_that_failed_is_tried_again_only_every_minute(
     worker.run_once()
     worker.run_once()
     assert len(tries) == 2  # after it failed: not again until EVERY seconds have passed
+
+
+def test_settings_storage_says_the_nas_is_slow_instead_of_waiting(api, tmp_path, monkeypatch):
+    stl, threemf = tmp_path / "nas" / "truenas" / "STL", tmp_path / "nas" / "truenas" / "3MF"
+    for d in (stl, threemf):
+        d.mkdir(parents=True)
+        (d / storage.MARKER_NAME).write_text("farmhand")
+    storage.configure(str(stl), str(threemf))
+    monkeypatch.setattr(nas_wait, "LIMIT", 0.2)
+    release = threading.Event()
+    real_status = storage.location_status
+    monkeypatch.setattr(storage, "location_status", lambda kind: (release.wait(5), real_status(kind))[1])  # a NAS that hangs
+
+    asked = _resolved(monkeypatch)
+    start = time.monotonic()
+    got = api.get("/settings/storage").json()
+    assert time.monotonic() - start < 3
+    assert got["slow"] == nas_wait.SLOW
+    assert got["stl"]["path"] == str(stl) and got["threemf"]["path"] == str(threemf) and not got["stl"]["is_default"]
+    assert got["project"]["path"] == str(stl.parent / storage.PROJECTS_FOLDER) and got["project"]["is_default"]
+    assert all(v is None for v in got["stl"]["status"].values()) and got["outside"] == {"stl": 0, "threemf": 0, "project": 0}
+    assert not [p for p in asked if "truenas" in p]  # what's known was worked out without asking the NAS anything
+
+    release.set()
+    for _ in range(50):
+        if not nas_wait._running:
+            break
+        time.sleep(0.05)
+    r = api.get("/settings/storage")
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["slow"] is None and got["stl"]["status"]["ready"] is True
