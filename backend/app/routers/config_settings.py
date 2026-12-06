@@ -24,7 +24,8 @@ def get_settings(db: Session = Depends(get_db)):
 def save_settings(payload: ConfigUpdate, db: Session = Depends(get_db)):
     """Save settings on the server, and refresh the copy in the chosen network folder (if there is one)."""
     config = config_service.save_config(db, payload.model_dump(exclude_unset=True))
-    return {"config": config, "mirror": config_service.mirror(db)}
+    # only the settings file (and plugin backups) changed: no printer or model file is read or rewritten on the NAS
+    return {"config": config, "mirror": config_service.mirror(db, config_service.MirrorScope())}
 
 
 @router.get("/location/inspect", response_model=InspectOut)
