@@ -130,7 +130,7 @@ def test_a_new_token_ends_the_old_one(api):
     assert new != old and r.json()["plugin"]["permissions"] == ["printers:read"]  # the same permissions
     assert api.get("/plugin-api/v1/me", headers=bearer(old)).status_code == 401
     me = api.get("/plugin-api/v1/me", headers=bearer(new)).json()
-    assert me == {"plugin_id": "stream", "permissions": ["printers:read"], "api_version": "1"}
+    assert me == {"plugin_id": "stream", "permissions": ["printers:read"], "api_version": "1", "boot": events.BOOT}
     assert api.get("/plugins/stream").json()["token_last_used_at"] is not None
     assert api.post("/plugins/nothing/token").status_code == 404
 

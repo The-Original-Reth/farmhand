@@ -83,8 +83,9 @@ Farmhand checks the manifest when the plugin is installed, and says in plain wor
 |---|---|---|
 | `printers:read` | see your printers: their names, how Farmhand reaches them and their addresses (never passwords or API keys) | `GET /printers` |
 | `cameras:read` | see your printers' cameras and the addresses to stream them from | `GET /cameras` |
-| `prints:read` | see what each printer is printing and how far along it is, and hear when a print starts, pauses or ends | `GET /printers/{id}/print`, `GET /events` |
+| `prints:read` | see what each printer is printing and how far along it is, and hear when a print starts, pauses or ends | `GET /printers/{id}/print`, `GET /events`, `GET /prints` |
 | `farm:read` | see Farmhand's colours and the farm's time zone | `GET /farm` |
+| `maintenance:read` | see your printers' 1500-hour service and maintenance reminders, and whether they're due | `GET /maintenance` |
 | `stream:migrate` | take, once, a copy of the Stream page set-up this Farmhand saved before Stream became a plugin: its settings and saved layouts, the stream key and the YouTube sign-in (Farmhand keeps its copy) | `GET /stream/migrate`, `POST /stream/migrate` |
 | `stream:read` | see the stream designed in Stream control (its layout, words, pictures and music) to send it to its site | `GET /stream/design`, `GET /stream/pictures/{name}`, `GET /stream/slideshows/{show}/pictures/{name}`, `GET /stream/music/{name}` |
 | `printers:report` | report what your Prusa printers are doing (their state, temperatures and prints), in place of Farmhand asking their PrusaLink, for the printers you connect through it | `PUT /printers/{id}/status` |
@@ -140,10 +141,11 @@ All under `/plugin-api/v1`. Every answer is a JSON object (so fields can be adde
 
 ### `GET /me` (any valid token)
 
-Which plugin the token is, and what it may read. A good first call, to check the token works.
+Which plugin the token is, and what it may read. A good first call, to check the token works. `boot` changes each
+time Farmhand starts, as on every event (see `GET /events`).
 
 ```json
-{ "plugin_id": "stream", "permissions": ["cameras:read", "printers:read", "prints:read"], "api_version": "1" }
+{ "plugin_id": "stream", "permissions": ["cameras:read", "printers:read", "prints:read"], "api_version": "1", "boot": "3f9c2a71be04" }
 ```
 
 ### `GET /printers` (`printers:read`)
@@ -218,6 +220,50 @@ once however many plugins and pages show it.
 }
 ```
 
+### `GET /prints?ended_since=<time>` (`prints:read`)
+
+The prints that ended at or after a time (ISO 8601, like `2026-12-06T08:00:00Z`; required), oldest first, at most 200:
+`more` is `true` when there are others, so ask again from the last one's `ended`. From Farmhand's own record of each
+printer's prints, which outlives restarts on either side: a Klipper printer's come in with its history sync (every 15
+minutes), a Prusa's as Farmhand sees them end. `job_id` is the same as on `print.finished`, and stays the print's own,
+so it's a good key for "already told about this one". `outcome` as on `print.finished`.
+
+```json
+{
+  "prints": [
+    { "printer_id": 1, "printer_name": "VT 1190", "job_id": "0034A1", "file": "Frog.gcode",
+      "started": "2026-12-06T06:01:48+00:00", "ended": "2026-12-06T08:02:35+00:00", "outcome": "completed" }
+  ],
+  "more": false
+}
+```
+
+### `GET /maintenance` (`maintenance:read`)
+
+Every printer in service: where its 1500-hour service stands, and its open maintenance reminders (the ones with a
+reminder that isn't done yet, as Mainsail keeps them for a Klipper printer and Farmhand for a Prusa). Kept five
+minutes: a Klipper printer's reminders are asked of its Moonraker. `service.state` is `waiting` (no print time synced
+yet), `off`, `ok` or `due`; a reminder's `state` is `ok` or `due`, `due` once any of its `checks` is reached
+(`kind` `filament` in m, `printtime` in h, or `date` in days; `used` against `limit`). A printer whose reminders couldn't
+be read says why in `error`, with `reminders` empty (its service is still there). A repeating reminder that's done comes
+back with a new `id` and `started_at`.
+
+```json
+{
+  "printers": [
+    {
+      "printer_id": 1, "printer_name": "VT 1190", "error": null,
+      "service": { "state": "due", "enabled": true, "interval_hours": 1500, "hours_since": 1502.4,
+                   "started_at": "2026-03-02T10:00:00+00:00" },
+      "reminders": [
+        { "id": "c3f2e4d6-0001", "name": "Lube rails", "state": "due", "started_at": "2026-11-18T15:45:06+00:00",
+          "checks": [{ "kind": "printtime", "used": 104.0, "limit": 100.0, "unit": "h", "due": true }] }
+      ]
+    }
+  ]
+}
+```
+
 ### `GET /printers/{id}/print` (`prints:read`)
 
 The print under way on one printer, as Mainsail or PrusaLink shows it. `state` is `printing`, `paused`, or `null`
@@ -240,7 +286,7 @@ up to a minute after the change. The first look at a printer only notes how it i
 | `print.started` | a print is under way that wasn't (or a different file is) |
 | `print.paused` | the print was paused (also right after `print.started` for one first seen paused) |
 | `print.resumed` | the paused print carries on |
-| `print.finished` | the print is no longer under way: it completed, or was cancelled. Ask the printer which, if it matters |
+| `print.finished` | the print is no longer under way. `outcome` says how it ended: `completed`, `cancelled`, `error` (Klipper shut down, the printer failed or lost power...), or `null` when it can't be told; `job_id` is the print's id in `GET /prints` (`null` when not known) |
 | `printer.unreachable` | the printer couldn't be asked (`error` says why). Not taken as its print ending |
 | `printer.reachable` | it answers again |
 
@@ -252,11 +298,16 @@ event: print.started
 data: {"id":7,"type":"print.started","at":"2026-11-11T14:02:11.120000+00:00","printer_id":1,"printer_name":"VT 1190","file":"Frog.gcode","progress":0.3}
 ```
 
-`print.*` events carry `file` and `progress` (`progress` is `null` on `print.finished`); `printer.*` events carry
-`error` (`null` on `printer.reachable`). The stream opens with a comment line (`: connected`), and another
+`print.*` events carry `file` and `progress` (`progress` is `null` on `print.finished`, which also carries `outcome`
+and `job_id`); `printer.*` events carry `error` (`null` on `printer.reachable`). Every event carries `boot`, which
+changes each time Farmhand starts (event ids then start again from 1). The stream opens with a comment line (`: connected`), and another
 (`: still here`) comes every 15 seconds while nothing happens, so you can tell the connection is alive: one silent for
-much longer than that has gone (time your reads out at 45 seconds or so). Events aren't kept: one that happens while
-you're not connected is missed, so after connecting, ask `GET /printers/{id}/print` for how things stand. Reconnect if
+much longer than that has gone (time your reads out at 45 seconds or so). **Catching up.** Farmhand keeps
+the last 500 events. Reconnect with the last id you heard, as `Last-Event-ID` (a browser's EventSource sends it by
+itself) or `?since=<id>`, and the ones after it come first, right after `: connected`. If some of them are no longer
+kept, a comment line says so (`: some events after the one you asked from are no longer kept...`). Events from before
+Farmhand restarted (a different `boot`) are gone: ask `GET /prints?ended_since=` for the prints that ended meanwhile,
+and `GET /printers/{id}/print` for how things stand. Reconnect if
 the connection drops (Farmhand restarting ends it). Events say when a print starts, pauses or ends, not how it creeps
 along: for progress, ask each printer's print now and then (every 20 seconds or so is plenty).
 
