@@ -8,6 +8,8 @@ import { Badge } from "../components/common/ui.jsx";
 import { FolderPicker } from "./FolderPicker.jsx";
 import { SaveAllSettings, SaveLocationFolders, ShareSettings } from "./SaveLocationParts.jsx";
 
+const SLOW_AGAIN_MS = 3000; // how soon the save location is asked for again after the NAS was slow to answer
+
 // A folder picked on a connected share, as its NAS address and that share: /data/nas/truenas/Farmhand on //nas/share
 // is //nas/share/Farmhand. null when it isn't on one.
 function pickedAt(path, shares) {
@@ -63,6 +65,12 @@ export function SaveLocationCard({ shares, copy, onSaved, onChangeFolder, refres
   useEffect(() => {
     if (refresh) load(); // a folder changed with its Change…: the list as it is now
   }, [refresh]);
+  // The NAS was slow to answer: what's shown is what Farmhand knew without it. Asked again until the NAS has answered.
+  useEffect(() => {
+    if (!location?.slow) return undefined;
+    const timer = setTimeout(load, SLOW_AGAIN_MS);
+    return () => clearTimeout(timer);
+  }, [location]);
 
   const nfs = looksNfs(address);
   const versions = nfs ? ["4", "3"] : ["auto", "3.1.1", "3.0", "2.1"];
@@ -121,8 +129,20 @@ export function SaveLocationCard({ shares, copy, onSaved, onChangeFolder, refres
     <div data-testid="save-location-card" style={panelBox({ padding: 16 })}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
         <div style={uiText(15, c.heading, { fontWeight: 700 })}>Save location</div>
-        {share && (share.mounted ? <Badge tone="green">connected</Badge> : <Badge tone="amber">not connected</Badge>)}
+        {share &&
+          (share.mounted ? (
+            <Badge tone="green">connected</Badge>
+          ) : share.mounted === null ? (
+            <Badge>checking…</Badge>
+          ) : (
+            <Badge tone="amber">not connected</Badge>
+          ))}
       </div>
+      {location?.slow && (
+        <div data-testid="save-location-slow" style={uiText(12, c.amber, { lineHeight: 1.6, marginBottom: 8 })}>
+          {location.slow}
+        </div>
+      )}
       <div style={uiText(12, c.textFaint, { lineHeight: 1.6, marginBottom: 12 })}>
         The one place on your NAS where Farmhand keeps everything. Type its address and login: Farmhand connects to it, and
         uses a folder inside it for each kind of file, making the ones that aren't there yet.

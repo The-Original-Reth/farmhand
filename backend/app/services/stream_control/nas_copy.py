@@ -277,7 +277,9 @@ class CopyWorker(PeriodicWorker):
         self._last = 0.0
 
     def run_once(self) -> None:
-        if _wake.is_set() or time.monotonic() - self._last >= EVERY or not ready():
+        # (until the first copying from the NAS is done, tried every few seconds; after it failed, every EVERY seconds
+        # like the rest, so a NAS that's away or slow isn't asked again and again)
+        if _wake.is_set() or time.monotonic() - self._last >= EVERY or (not ready() and not _status["error"]):
             self._last = time.monotonic()
             sync_quietly()
 

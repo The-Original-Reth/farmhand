@@ -1,6 +1,7 @@
 // A printer's Moonraker or PrusaLink: connection, print history, cameras, energy, the Farm cost page, the save
 // location, the 1500-hour service and maintenance.
 import { priceForMonth } from "../../src/lib/energyPrice.js";
+import { nasSlowNow, shareNotKnown, SLOW } from "../nasSlow.js";
 import { HttpError, NO_MOONRAKER, nowUnix } from "../core.js";
 import { DAY, HOUR, iso } from "../data.js";
 
@@ -283,8 +284,13 @@ export function printingRoutes(ctx) {
       stl: farm.storage.stl, threemf: farm.storage.threemf, project: farm.storage.project,
       farm_cost: farm.farmCostFolder || FARM_COST_DEFAULT, config: farm.settingsFolder || null, backups: farm.backupsFolder || "/data/nas/farm-nas/backup",
     },
+    slow: null, // (the real API's "The NAS is slow to answer…" when it gave up waiting on the NAS: the mock never does)
   });
-  on("GET", "/settings/storage/save-location", () => saveLocationOut());
+  on("GET", "/settings/storage/save-location", () => {
+    if (!nasSlowNow()) return saveLocationOut();
+    const out = saveLocationOut(); // what the API knows without the NAS: the share's connection and the default folders aren't
+    return { ...out, share: shareNotKnown(out.share), folders: { ...out.folders, farm_cost: farm.farmCostFolder || null, backups: farm.backupsFolder || null }, slow: SLOW };
+  });
   on("PUT", "/settings/storage/save-location", (_, body) => {
     const address = String(body.address || "").trim();
     const m = address.replace(/\\/g, "/").replace(/^(smb|cifs):\/\//i, "//").match(/^\/\/([^/]+)\/(.+?)\/*$/);

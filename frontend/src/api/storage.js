@@ -68,12 +68,14 @@ const normalizeShare = (s) => ({
 
 // The save location: one place on the NAS everything goes in. { address (null until set), share (its share as the
 // shares list has one, null until set), capability (may this container mount shares), folders: { stl, threemf, project,
-// farmCost, config, backups } }
+// farmCost, config, backups }, slow }. slow: "The NAS is slow to answer…" when the API gave up waiting on the NAS and
+// answered what it knows without it (a share's mounted is then null, a default folder null); ask again in a few seconds.
 const normalizeSaveLocation = (r) => ({
   address: r.address,
   share: r.share ? normalizeShare(r.share) : null,
   capability: r.capability || null,
   folders: { stl: r.folders.stl, threemf: r.folders.threemf, project: r.folders.project, farmCost: r.folders.farm_cost, config: r.folders.config, backups: r.folders.backups || null },
+  slow: r.slow || null,
 });
 
 export const getSaveLocation = async () => normalizeSaveLocation(await request("/settings/storage/save-location"));
@@ -99,7 +101,7 @@ export const setSaveLocation = async ({ address, username, password, domain, ver
 
 export const getShares = async () => {
   const r = await request("/settings/storage/shares");
-  return { shares: r.shares.map(normalizeShare), capability: r.capability };
+  return { shares: r.shares.map(normalizeShare), capability: r.capability, slow: r.slow || null }; // slow: as the save location's
 };
 
 export const reconnectShare = async (id) =>

@@ -17,6 +17,7 @@ import json
 import os
 import re
 import threading
+import time
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -41,7 +42,24 @@ def _root() -> Path:
     has been filled from the NAS folder; until then the NAS folder itself."""
     if nas_copy.ready():
         return nas_copy.working_root()
-    return storage.named_folder(storage.effective_root("stl").parent, FOLDER_NAME)
+    return _nas_folder()
+
+
+# Where the stream folder on the NAS is, as last looked up: finding it lists the folder above the STL folder (it may be
+# "Stream" or "stream"), which on a slow NAS takes seconds, and the stream plugins ask for the design every few seconds
+NAMED_FOR = 60.0
+_named: tuple[str, float, Path] | None = None  # (the folder above the STL folder, when looked up, the stream folder)
+
+
+def _nas_folder() -> Path:
+    global _named
+    parent = storage.effective_root("stl").parent
+    now = time.monotonic()
+    if _named and _named[0] == str(parent) and now - _named[1] < NAMED_FOR:
+        return _named[2]
+    found = storage.named_folder(parent, FOLDER_NAME)
+    _named = (str(parent), now, found)
+    return found
 
 
 def folder(db: Session, make: bool = False) -> Path:
@@ -151,10 +169,14 @@ def add_blank(db: Session, name: str) -> str:
     return blank
 
 
-# What was last found in the stream folder, and which folder that was. It's read again only when asked (Scan folder),
+# What was last found in the stream folder, which folder that was, and when. It's read again when asked (Scan folder),
 # after a change made through Farmhand (the design saved included), or when the folder is another one; never just
-# because the page looked again, so a folder on the NAS isn't read every few seconds.
-_found: tuple[str, dict] | None = None
+# because the page or a stream plugin looked again, so a folder on the NAS isn't read every few seconds. Files copied
+# in by hand show within about a minute: Farmhand's own copy (nas_copy.py) brings them in every EVERY seconds and
+# then reads this again; while Stream control still works from the NAS folder itself, the listing is read again in
+# the background once it's REREAD_AFTER old.
+REREAD_AFTER = 60.0
+_found: tuple[str, dict, float] | None = None
 _stale = False  # read it again: in the background, while what was found last is still answered
 _reading = threading.Lock()
 
@@ -163,9 +185,10 @@ def forget(at_once: bool = False) -> None:
     """Read the stream folder again. at_once: the next time it's asked about (files were just added through
     Farmhand: they're shown straight away); else in the background, the last listing answered meanwhile: reading a
     folder on the NAS can take many seconds, and the stream plugins ask for the design every few seconds."""
-    global _found, _stale
+    global _found, _stale, _named
     if at_once:
         _found = None
+        _named = None
     else:
         _stale = True
 
@@ -193,6 +216,8 @@ def media(db: Session, scan: bool = False) -> dict:
         nas_copy.sync_quietly()
     which = str(_root())
     if not scan and _found and _found[0] == which:
+        if not _stale and not nas_copy.ready() and time.monotonic() - _found[2] >= REREAD_AFTER:
+            _stale = True  # (the NAS folder itself: files may have been copied in by hand)
         if _stale and _reading.acquire(blocking=False):
             _stale = False
             bind = db.get_bind()
@@ -203,13 +228,13 @@ def media(db: Session, scan: bool = False) -> dict:
                     if nas_copy.ready():
                         nas_copy.sync_quietly()
                     with Session(bind=bind) as fresh:
-                        _found = (which, _read(fresh))
+                        _found = (which, _read(fresh), time.monotonic())
                 finally:
                     _reading.release()
 
             run_in_background(refresh)
         return _with_copy(_found[1])
-    _found = (which, _read(db))
+    _found = (which, _read(db), time.monotonic())
     return _with_copy(_found[1])
 
 

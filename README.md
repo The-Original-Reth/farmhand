@@ -847,7 +847,9 @@ Its page is the stream plugins' own editor, moved into Farmhand:
 
 Its pictures, slideshows and music are files in Farmhand's **stream folder**: `stream` beside the STL folder (beside
 `farm-cost`), so on the NAS when the STL folder is. Uploaded on the page, or copied in by hand and found with **Scan
-folder**, laid out as a stream plugin's own stream folder (`images/`, `slideshows/<name>/`, `music/`). **Open folder** shows it
+folder**, laid out as a stream plugin's own stream folder (`images/`, `slideshows/<name>/`, `music/`). Files copied
+in by hand also show up without **Scan folder**, within about a minute (that's how often Farmhand looks at the folder on
+the NAS; the stream plugins asking for the design every few seconds never make it look more often). **Open folder** shows it
 as Windows reaches it (`\\server\share\...\stream`) when it's on a share Farmhand mounts, to paste into File Explorer. The design,
 saved layouts and schedule are in the settings copy, and Load all puts them back on a Farmhand that has none of its own.
 
@@ -1169,6 +1171,11 @@ checks every 30 seconds — so a NAS that was switched on a little after the
 computer is picked up on its own. A share shows as *not connected*, with the
 reason, until it is; **Reconnect** (under the Save location card's Advanced) retries immediately. (A wrong password is the
 one thing it won't keep retrying by itself, so it can't lock the NAS account.)
+
+**A NAS that's slow to answer never freezes Settings.** Settings waits about two seconds for the NAS. If it hasn't
+answered by then, the Save location card says *The NAS is slow to answer*, shows what Farmhand already knows (the share
+is *checking…*, and a folder that is the default says *waiting for the NAS…*), and fills in on its own once the NAS
+answers. Opening Settings again while the NAS is still busy doesn't send it any more work.
 
 ### Previews live next to their files
 

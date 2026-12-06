@@ -45,7 +45,7 @@ def _spec(row: NetworkShare) -> ShareSpec:
 
 
 def _files_here(db: Session, mount_point: Path) -> int:
-    here = lambda p: storage.is_inside(p, mount_point)  # noqa: E731
+    here = storage.inside_by_path(mount_point)  # by path: never a lookup on the NAS for each file
     return sum(count_version_files(db, here, here)) + count_project_files(db, here)
 
 
@@ -70,7 +70,9 @@ def folder_inside(row: NetworkShare, protocol: str | None, server: str | None, s
     return None
 
 
-def share_out(db: Session, row: NetworkShare) -> dict:
+def share_out(db: Session, row: NetworkShare, look: bool = True) -> dict:
+    """A share as the pages show it. look=False: without asking the NAS anything (Settings' answer while the NAS is
+    slow, services/nas_wait.py): `mounted` is None, not known yet."""
     mount_point = mounts.mount_point_for(row.name)
     err = mounts.get_error(row.id)
     address = f"smb://{row.server}/{row.share}" if row.protocol == "smb" else f"{row.server}:{row.share}"
@@ -86,16 +88,18 @@ def share_out(db: Session, row: NetworkShare) -> dict:
         "has_password": bool(row.password),
         "address": address,
         "mount_point": str(mount_point),
-        "mounted": mounts.is_mounted(mount_point),
+        "mounted": mounts.is_mounted(mount_point) if look else None,
         "error": err[1] if err else None,
         "error_kind": err[0] if err else None,
         "files_here": _files_here(db, mount_point),
     }
 
 
-def list_shares(db: Session) -> dict:
+def list_shares(db: Session, look: bool = True) -> dict:
+    """{shares, capability, slow}: slow is None here (services/nas_wait.py sets it when the NAS was too slow). look:
+    as share_out's."""
     rows = db.scalars(select(NetworkShare).order_by(NetworkShare.name))
-    return {"shares": [share_out(db, r) for r in rows], "capability": mounts.mount_capability()}
+    return {"shares": [share_out(db, r, look) for r in rows], "capability": mounts.mount_capability(), "slow": None}
 
 
 def create_share(db: Session, data: dict) -> dict:
