@@ -152,6 +152,12 @@ export const deleteProjectPart = (projectId, partId) => del(`/projects/${project
 export const setProjectStlCounts = (projectId, kind, id, counts) =>
   request(`/projects/${projectId}/${kind === "model" ? "source-models" : "stl"}/${id}`, jsonBody("PATCH", counts));
 
+// Several STLs put in one sub-component at once (component null or blank: the project's top level). items: [{ kind:
+// "model" | "stl", id }]. { project, moved: [{ kind, id, name }], skipped: [{ kind, id, name, reason }] }: one already
+// there, or with the name of another STL there, is skipped (and said), never replaced.
+export const moveProjectStls = (projectId, items, component) =>
+  request(`/projects/${projectId}/stl/move`, jsonBody("POST", { items, component: component || null }));
+
 // A project 3MF version's G-code: uploaded (replacing one it had), and sent to the 3MF's printer (it starts printing)
 export const uploadProjectGcode = ({ projectId, fileId, v, gcode }, transfer) =>
   request(`/projects/${projectId}/threemf/${fileId}/versions/${v}/gcode`, formBody("PUT", { gcode }, transfer));

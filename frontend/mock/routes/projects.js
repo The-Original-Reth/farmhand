@@ -225,6 +225,44 @@ export function projectsRoutes(ctx) {
     Object.assign(f, countFields(body, true), componentField(body));
     return projectOut(p);
   });
+  // Several STLs into one sub-component at once (null or blank: the top level), as the API does it: checked first,
+  // then each moved or skipped with why (already there, or another of the same name there; never replaced)
+  on("POST", "/projects/:id/stl/move", ({ id }, body) => {
+    const p = project(id);
+    const target = cleanComponent(body.component);
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (!items.length) throw new HttpError(422, "Pick at least one STL to move.");
+    if (items.length > 500) throw new HttpError(422, "At most 500 STLs can be moved at once.");
+    if (items.some((i) => i.kind !== "model" && i.kind !== "stl")) {
+      throw new HttpError(422, `Each STL to move is a model from Models ("model") or one of the project's own ("stl").`);
+    }
+    p.model_counts = p.model_counts || {};
+    const rows = [
+      ...p.source_model_ids.map((mid) => ({ kind: "model", id: mid, name: model(mid).name, get: () => p.model_counts[mid]?.component || null, set: (c) => (p.model_counts[mid] = { need: 1, have: 0, ...p.model_counts[mid], component: c }) })),
+      ...p.stl_files.map((f) => ({ kind: "stl", id: f.id, name: f.versions[0]?.filename || "", get: () => f.component || null, set: (c) => (f.component = c) })),
+    ];
+    const key = (name) => {
+      const dot = name.lastIndexOf(".");
+      const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+      return ((stem.replace(/\s*\bver\s*\d+$/i, "").replace(/[ ._-]+$/, "") || stem) + ext).toLowerCase();
+    };
+    const where = target ? `in ${target.split("/").join(" / ")}` : "at the project's top level";
+    const taken = new Map(rows.filter((r) => r.get() === target).map((r) => [key(r.name), r.name]));
+    const moved = [], skipped = [], seen = new Set();
+    for (const { kind, id: thingId } of items) {
+      if (seen.has(`${kind}:${thingId}`)) continue;
+      seen.add(`${kind}:${thingId}`);
+      const row = rows.find((r) => r.kind === kind && r.id === Number(thingId));
+      if (!row) { skipped.push({ kind, id: thingId, name: "", reason: "It isn't in this project any more." }); continue; }
+      const entry = { kind, id: row.id, name: row.name };
+      if (row.get() === target) { skipped.push({ ...entry, reason: `It's already ${where}.` }); continue; }
+      if (taken.has(key(row.name))) { skipped.push({ ...entry, reason: `Another STL called ${taken.get(key(row.name))} is already ${where}.` }); continue; }
+      taken.set(key(row.name), row.name);
+      row.set(target);
+      moved.push({ ...entry, reason: null });
+    }
+    return { project: projectOut(p), moved, skipped };
+  });
   // a project 3MF version's G-code: the mockup keeps its name; Send says it went (no printer is reached)
   const projectGcodeVersion = (id, fid, v) => fileVersion(id, "threemf", fid, v);
   on("PUT", "/projects/:id/threemf/:fid/versions/:v/gcode", ({ id, fid, v }, body) => {

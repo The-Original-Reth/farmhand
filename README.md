@@ -355,6 +355,13 @@ files, BOM, 3MF files, Printers), each folding away with the arrow by its headin
     uploading, the dialog says which sub-components the files will go in.
   - **Move…** on an STL puts it in another: pick one of the project's sub-components, or type a new name (a `/` puts
     one inside another); left blank, it's in none. A sub-component is there while it has an STL in it.
+  - **Moving several at once**: tick the box in an STL's top left corner (shift-click ticks every one between it and
+    the last one ticked; a sub-component's own box ticks all of it). The bar above the tiles says **N selected**, with
+    **Move to…** and **Clear**; its **Select all** ticks the STLs on view, not those of a folded-away sub-component.
+    **Move to…** puts them in one of the project's sub-components, a new one typed, or **The project's top level**. An
+    STL already there, or named like one already there ("Fin ver 1.stl" and "FIN ver 3.stl" are the same name), stays
+    where it is and the dialog lists it with why; nothing is ever replaced. Only where they're shown changes: the files
+    stay where they are on disk, so it's quick even when the project's files are on a slow share.
   - A model from Models is in a sub-component of this project only: in another project it can be somewhere else.
 - **3MF files** work the same way, and the printer a 3MF is for always comes into the project with it:
   - **Add existing 3MF** picks 3MFs already in Farmhand (searchable by name, printer or STL; ones already in the project
