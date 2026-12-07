@@ -241,6 +241,37 @@ def _folder_label(full: str, root: Path) -> str:
     return "the top level of the STL folder" if rel == "." else rel.replace(os.sep, "/")
 
 
+def _check_scanned(db: Session, full: str, root) -> str:
+    """The file type of a file found in the STL folder, checked all over again (the path came from the browser):
+    ValueError when it's outside the folder, not a model file, gone, or already in the library."""
+    if not storage.is_inside(full, root):
+        raise ValueError("That file isn't in the STL folder.")
+    file_type = scanner.file_type_for(os.path.basename(full))
+    if file_type is None:
+        raise ValueError("That isn't an STL, OBJ or STEP file.")
+    if os.path.islink(full) or not os.path.isfile(full):
+        raise ValueError("That file isn't there any more.")
+    if full in _known_paths(db):
+        raise ValueError("That file is already in the library.")
+    return file_type
+
+
+def _undo_import(full: str, moved_to: str | None, thumbnail_path: str | None, dest_dir: Path | None) -> None:
+    """After a failed import: its preview deleted, the file put back where it was found (if it was moved), and the
+    folders made for it removed if they're empty."""
+    name = os.path.basename(full)
+    if thumbnail_path:
+        storage.delete_files([thumbnail_path], prune=False)
+    if moved_to is not None:  # moved, but the record couldn't be saved: put the file back where it was
+        try:
+            storage.move_file(moved_to, os.path.dirname(full), name)
+        except OSError:
+            log.error("Couldn't put %s back at %s after a failed import; it is safe at %s", name, full, moved_to)
+    if dest_dir is not None:
+        storage.rmdir_if_empty(dest_dir)
+        storage.rmdir_if_empty(dest_dir.parent)
+
+
 def import_scanned_file(db: Session, path: str) -> SourceModel:
     """
     Add one file found in the STL folder to the library, and FILE IT the way an upload is filed: moved into
@@ -256,16 +287,7 @@ def import_scanned_file(db: Session, path: str) -> SourceModel:
     full = scanner.normalise(path)
     name = os.path.basename(full)
 
-    if not storage.is_inside(full, root):
-        raise ValueError("That file isn't in the STL folder.")
-    file_type = scanner.file_type_for(name)
-    if file_type is None:
-        raise ValueError("That isn't an STL, OBJ or STEP file.")
-    if os.path.islink(full) or not os.path.isfile(full):
-        raise ValueError("That file isn't there any more.")
-    if full in _known_paths(db):
-        raise ValueError("That file is already in the library.")
-
+    file_type = _check_scanned(db, full, root)
     where = _folder_label(full, root)
     model = SourceModel(name=name, file_type=SourceFileType(file_type))
     db.add(model)
@@ -296,16 +318,7 @@ def import_scanned_file(db: Session, path: str) -> SourceModel:
         db.commit()
     except BaseException as e:
         db.rollback()
-        if thumbnail_path:
-            storage.delete_files([thumbnail_path], prune=False)
-        if moved_to is not None:  # moved, but the record couldn't be saved: put the file back where it was
-            try:
-                storage.move_file(moved_to, os.path.dirname(full), name)
-            except OSError:
-                log.error("Couldn't put %s back at %s after a failed import; it is safe at %s", name, full, moved_to)
-        if dest_dir is not None:
-            storage.rmdir_if_empty(dest_dir)
-            storage.rmdir_if_empty(dest_dir.parent)
+        _undo_import(full, moved_to, thumbnail_path, dest_dir)
         if isinstance(e, OSError):
             reason = e.strerror or str(e)
             raise ValueError(

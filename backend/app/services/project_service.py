@@ -268,6 +268,30 @@ def _where(component: str | None) -> str:
     return f"in {component.replace('/', ' / ')}" if component else "at the project's top level"
 
 
+def _check_move(items: list[dict]) -> None:
+    """ValueError unless it's 1 to MAX_MOVE STLs, each a model from Models or one of the project's own."""
+    if not items:
+        raise ValueError("Pick at least one STL to move.")
+    if len(items) > MAX_MOVE:
+        raise ValueError(f"At most {MAX_MOVE} STLs can be moved at once.")
+    for item in items:
+        if item.get("kind") not in ("model", "stl"):
+            raise ValueError('Each STL to move is a model from Models ("model") or one of the project\'s own ("stl").')
+
+
+def _put_in(row, kind: str, project_id: int, thing_id: int, target: str | None) -> None:
+    """A model's use in the project (kind "model") or one of its own STLs ("stl") put in that sub-component (None: in
+    none)."""
+    if target is None:
+        row.component_row = None
+    elif row.component_row is not None:
+        row.component_row.component = target
+    elif kind == "model":
+        row.component_row = ProjectModelComponent(project_id=project_id, source_model_id=thing_id, component=target)
+    else:
+        row.component_row = ProjectStlFileComponent(stl_file_id=thing_id, component=target)
+
+
 def move_stls(db: Session, project_id: int, items: list[dict], component: str | None) -> tuple[Project, list, list]:
     """
     Put several of the project's STLs (models from Models, kind "model", and its own, kind "stl") in one sub-component
@@ -279,13 +303,7 @@ def move_stls(db: Session, project_id: int, items: list[dict], component: str | 
     """
     project = require_project(db, project_id)
     target = clean_component(component)
-    if not items:
-        raise ValueError("Pick at least one STL to move.")
-    if len(items) > MAX_MOVE:
-        raise ValueError(f"At most {MAX_MOVE} STLs can be moved at once.")
-    for item in items:
-        if item.get("kind") not in ("model", "stl"):
-            raise ValueError('Each STL to move is a model from Models ("model") or one of the project\'s own ("stl").')
+    _check_move(items)
 
     uses = {link.source_model_id: link for link in project.model_links}
     own = {f.id: f for f in project.stl_files}
@@ -327,13 +345,6 @@ def move_stls(db: Session, project_id: int, items: list[dict], component: str | 
             continue
         taken[key(name)] = name
         moved.append(entry)
-        if target is None:
-            row.component_row = None
-        elif row.component_row is not None:
-            row.component_row.component = target
-        elif kind == "model":
-            row.component_row = ProjectModelComponent(project_id=project_id, source_model_id=thing_id, component=target)
-        else:
-            row.component_row = ProjectStlFileComponent(stl_file_id=thing_id, component=target)
+        _put_in(row, kind, project_id, thing_id, target)
     db.commit()
     return require_project(db, project_id), moved, skipped

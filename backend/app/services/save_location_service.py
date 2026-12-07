@@ -132,6 +132,19 @@ def set_save_location(db: Session, data: dict) -> dict:
     replace them with these), else null.
     """
     address = (data.get("address") or "").strip()
+    row, inside = _connected_share(db, data, address)
+    base = _base_folder(row, inside, address)
+    folders = {kind: _folder(base, name) for kind, name in FOLDERS.items()}
+    config_choice = _use_folders(db, folders)
+    app_settings.put(db, KEY, address)
+    db.commit()
+    config_service.mirror_quietly(db)
+    return {**describe(db), "config_choice": config_choice}
+
+
+def _connected_share(db: Session, data: dict, address: str) -> tuple[NetworkShare, str]:
+    """(the share the address is on, the folder inside it the address names, "" for none): the one already set up,
+    its login updated (or connected again) as typed, else a new one, connected."""
     protocol, server, share = mounts.parse_location(address)
     username = (data.get("username") or "").strip() or None
     password = data.get("password") or None
@@ -159,7 +172,12 @@ def set_save_location(db: Session, data: dict) -> dict:
         })  # mounted first: only a share that connects is kept
         row = db.scalar(select(NetworkShare).where(NetworkShare.name == name))
         inside = ""
+    return row, inside
 
+
+def _base_folder(row: NetworkShare, inside: str, address: str) -> Path:
+    """Where everything goes on the connected share (the folder inside it made if need be). ValueError when the share
+    isn't mounted, or the folder can't be made."""
     mount_point = mounts.mount_point_for(row.name)
     if not mounts.is_mounted(mount_point):
         err = mounts.get_error(row.id)
@@ -170,8 +188,12 @@ def set_save_location(db: Session, data: dict) -> dict:
             base.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             raise ValueError(f"Couldn't make {inside} on the share: {e}") from None
+    return base
 
-    folders = {kind: _folder(base, name) for kind, name in FOLDERS.items()}
+
+def _use_folders(db: Session, folders: dict) -> dict | None:
+    """Every folder setting pointed at the save location's folders. What's in its farmhand-configs folder when that
+    already holds saved settings that need a choice (Load them, or replace them), else None."""
     storage_settings_service.save(db, {f"{k}_path": str(folders[k]) for k in ("stl", "threemf", "project")})
     farm_cost.set_location(db, str(folders["farm_cost"]))
     config_backups.set_location(db, str(folders["backups"]))
@@ -183,8 +205,4 @@ def set_save_location(db: Session, data: dict) -> dict:
         chosen = config_service.set_location(db, target, "ask")
         if chosen["needs_choice"]:
             config_choice = chosen["found"]  # settings saved there already: the page asks to load or replace them
-
-    app_settings.put(db, KEY, address)
-    db.commit()
-    config_service.mirror_quietly(db)
-    return {**describe(db), "config_choice": config_choice}
+    return config_choice
