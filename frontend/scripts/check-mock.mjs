@@ -5,16 +5,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createCore } from "../mock/core.js";
-import { projectsRoutes } from "../mock/routes/projects.js";
-import { printersRoutes } from "../mock/routes/printers.js";
-import { libraryRoutes } from "../mock/routes/library.js";
-import { printingRoutes } from "../mock/routes/printing.js";
-import { settingsRoutes } from "../mock/routes/settings.js";
-import { filesRoutes } from "../mock/routes/files.js";
-import { pluginsRoutes } from "../mock/routes/plugins.js";
-import { backupsRoutes } from "../mock/routes/backups.js";
-import { streamControlRoutes } from "../mock/routes/streamControl.js";
-import { statsRoutes } from "../mock/routes/stats.js";
+import { withRoutes } from "../mock/routes/index.js";
 
 // Real routes the mock leaves out on purpose (the page never calls them, or needs a real file or a plugin)
 const NOT_IN_MOCK = {
@@ -34,8 +25,7 @@ const MOCK_ONLY = {
   "GET /printers/:id/webcam/state": "a printer's camera (ustreamer) answering, as the printer itself would",
 };
 
-const ctx = createCore();
-for (const add of [projectsRoutes, printersRoutes, libraryRoutes, printingRoutes, statsRoutes, settingsRoutes, filesRoutes, pluginsRoutes, streamControlRoutes, backupsRoutes]) Object.assign(ctx, add(ctx));
+const ctx = withRoutes(createCore());
 const { routes, fileRoutes, downloadRoutes } = ctx;
 // the project file view server.js answers itself
 const VIEW = /^\/projects\/(\d+)\/(doc|cad|stl|threemf)\/(\d+)\/versions\/(\d+)\/view$/;
