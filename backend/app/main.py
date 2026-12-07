@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,7 +24,16 @@ from .services.send_print import PrinterBusy
 
 logger = logging.getLogger("farmhand.startup")
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    on_startup()  # run in place, as a startup handler was: the API answers nothing until the database is reached
+    yield
+    on_shutdown()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Farmhand",
     description=(
         "Catalogs and versions a 3D print farm's files (STL models, the 3MFs sliced from them, G-code, projects) and "
@@ -98,7 +108,6 @@ async def storage_unavailable_handler(request: Request, exc: storage.StorageUnav
     return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
-@app.on_event("startup")
 def on_startup() -> None:
     # No Alembic: create_schema adds missing tables and indexes but never alters
     # existing columns (see database.create_schema).
@@ -136,7 +145,6 @@ def on_startup() -> None:
     )
 
 
-@app.on_event("shutdown")
 def on_shutdown() -> None:
     background.stop_all()
 
