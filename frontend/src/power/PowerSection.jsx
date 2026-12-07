@@ -101,6 +101,35 @@ function EnergyPriceBox({ value, onChange, saveState }) {
   );
 }
 
+// The farm's energy from each printer's /energy answer (energy: printer id -> it, or { error }; null while loading),
+// by month or year: { perPrinter: [{ printer, color, data, has, periods }], metered (those with a power meter),
+// farm: { period key: { key, prints, printCount, whole, partial, parts } }, periods (farm's, newest first) }
+function farmEnergy(active, energy, by) {
+  if (!energy) return { perPrinter: [], metered: [], farm: {}, periods: [] };
+  // a period's whole-farm figure adds up the printers that have readings in it
+  const perPrinter = active.map((p, i) => {
+    const d = energy[p.id];
+    const has = d && !d.error && (d.meter || d.months.length > 0);
+    return { printer: p, color: printerColor(i), data: d, has, periods: has ? energyByPeriod(d, by) : [] };
+  });
+  const metered = perPrinter.filter((x) => x.data?.meter);
+  const farm = {};
+  for (const x of perPrinter) {
+    for (const p of x.periods) {
+      const f = (farm[p.key] ??= { key: p.key, prints: 0, printCount: 0, whole: null, partial: false, parts: [] });
+      f.prints += p.prints;
+      f.printCount += p.printCount;
+      if (p.whole != null) {
+        f.whole = (f.whole ?? 0) + p.whole;
+        f.parts.push({ color: x.color, name: x.printer.name, kwh: p.whole });
+      }
+      f.partial ||= p.partial;
+    }
+  }
+  const periods = Object.values(farm).sort((a, b) => (a.key < b.key ? 1 : -1)); // newest first
+  return { perPrinter, metered, farm, periods };
+}
+
 // The whole farm's energy use: every printer's power meter and print energy (the same figures as each printer's own
 // Energy panel), added up by month or year, with each printer's share. Any month or year can be picked to look at:
 // its row, or the arrows and list at the top. prices: the price of electricity ({ current, history, months }, see
@@ -125,31 +154,7 @@ export function PowerSection({ prices = NO_PRICES, onEnergyPrice, onMonthPrice, 
   }, [ids]);
 
   // every printer's periods, then the farm's: worked out once per answer and grouping, not on every click
-  const { perPrinter, metered, farm, periods } = useMemo(() => {
-    if (!energy) return { perPrinter: [], metered: [], farm: {}, periods: [] };
-    // a period's whole-farm figure adds up the printers that have readings in it
-    const perPrinter = active.map((p, i) => {
-      const d = energy[p.id];
-      const has = d && !d.error && (d.meter || d.months.length > 0);
-      return { printer: p, color: printerColor(i), data: d, has, periods: has ? energyByPeriod(d, by) : [] };
-    });
-    const metered = perPrinter.filter((x) => x.data?.meter);
-    const farm = {};
-    for (const x of perPrinter) {
-      for (const p of x.periods) {
-        const f = (farm[p.key] ??= { key: p.key, prints: 0, printCount: 0, whole: null, partial: false, parts: [] });
-        f.prints += p.prints;
-        f.printCount += p.printCount;
-        if (p.whole != null) {
-          f.whole = (f.whole ?? 0) + p.whole;
-          f.parts.push({ color: x.color, name: x.printer.name, kwh: p.whole });
-        }
-        f.partial ||= p.partial;
-      }
-    }
-    const periods = Object.values(farm).sort((a, b) => (a.key < b.key ? 1 : -1)); // newest first
-    return { perPrinter, metered, farm, periods };
-  }, [energy, by, printers]);
+  const { perPrinter, metered, farm, periods } = useMemo(() => farmEnergy(active, energy, by), [energy, by, printers]);
 
   if (!energy) return <div style={uiText(13, c.textFaint)}>Loading the farm's energy…</div>;
 
@@ -312,7 +317,7 @@ export function PowerSection({ prices = NO_PRICES, onEnergyPrice, onMonthPrice, 
                     </div>
                   ) : (
                     <>
-                      <div style={monoText(12, c.textMuted)}>{fmtKwh(x.data.meter?.energy_kwh)}</div>
+                      <div style={monoText(12, c.textMuted)}>{fmtKwh(x.data.meter?.energyKwh)}</div>
                       <div style={monoText(12, mine?.whole != null ? c.heading : c.textFaint)}>{mine?.whole != null ? fmtKwh(mine.whole) : "—"}</div>
                       <div style={monoText(12, c.textMuted)}>{share != null ? `${share}%` : "—"}</div>
                       <div data-testid="power-printer-cost" style={monoText(12, printerCost(x, selected) != null ? c.heading : c.textFaint)}>

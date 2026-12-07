@@ -5,16 +5,7 @@
 //
 // mock/core.js holds the farm and the helpers every part shares; each part's routes are in mock/routes/.
 import { createCore, HttpError, PREFIX } from "./core.js";
-import { projectsRoutes } from "./routes/projects.js";
-import { printersRoutes } from "./routes/printers.js";
-import { libraryRoutes } from "./routes/library.js";
-import { printingRoutes } from "./routes/printing.js";
-import { settingsRoutes } from "./routes/settings.js";
-import { filesRoutes } from "./routes/files.js";
-import { pluginsRoutes } from "./routes/plugins.js";
-import { backupsRoutes } from "./routes/backups.js";
-import { streamControlRoutes } from "./routes/streamControl.js";
-import { statsRoutes } from "./routes/stats.js";
+import { withRoutes } from "./routes/index.js";
 import { printerPageRequest } from "./printerPages.js";
 
 // Uploads are taken slowly, as from a NAS over a busy network, so the page's upload progress bar can be seen moving:
@@ -26,8 +17,7 @@ const UPLOAD_PROCESSING_MS = 1500;
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export function mockApi() {
-  const ctx = createCore();
-  for (const add of [projectsRoutes, printersRoutes, libraryRoutes, printingRoutes, statsRoutes, settingsRoutes, filesRoutes, pluginsRoutes, streamControlRoutes, backupsRoutes]) Object.assign(ctx, add(ctx));
+  const ctx = withRoutes(createCore());
   const { routes, resetFarm, fileRoutes, downloadRoutes, fileVersion, viewPicture, pluginPageRequest } = ctx;
 
   // ------------------------------------------------------------------ the Vite plugin

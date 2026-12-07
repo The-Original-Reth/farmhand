@@ -13,97 +13,26 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import math
 from urllib.parse import quote
-from collections.abc import Callable
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..errors import NotFound
+from ..errors import NotFound, answer_errors
+from ..schemas.plugin_api import PrinterReport
 from ..services import print_progress, printer_reports, stream_control
-from ..services.plugins import answers, backups, events, handover, limits, registry, remote
+from ..services.plugins import answers, backups, events, handover, registry
 from ..services.plugins.manifest import API_VERSION
 from ..services.stream_control import design as stream_design
 from ..services.stream_control import media as stream_media
 from ..services.stream_control import music_sources
 from ..services.stream_control import streams as stream_streams
 from .common import require_printer, stream_picture_response, stream_track_response
+from .plugin_auth import needs, plugin_caller
 
 router = APIRouter(prefix=f"/plugin-api/v{API_VERSION}", tags=["plugin API"])
-
-NO_TOKEN = "This needs the plugin's token, sent as \"Authorization: Bearer <token>\" (the FARMHAND_TOKEN it was given)."
-BAD_TOKEN = (
-    "That plugin token isn't valid: it was replaced by a new one, the plugin was removed or turned off, or it was "
-    "never made here. The operator can give the plugin a new token on Farmhand's Plugins page."
-)
-
-
-def plugin_caller(
-    request: Request, authorization: str | None = Header(default=None), db: Session = Depends(get_db),
-) -> registry.Caller:
-    """
-    The plugin making the call, known by its token: 401 without one Farmhand knows, 429 when it asks too often, 403
-    from somewhere other than its address when it's set to be taken only from there.
-    """
-    return _caller(request, authorization, db, limited=True)
-
-
-def file_caller(
-    request: Request, authorization: str | None = Header(default=None), db: Session = Depends(get_db),
-) -> registry.Caller:
-    """plugin_caller for Stream control's files: not counted against how often a plugin may ask. A stream plugin
-    copies every picture the stream shows (dozens, sponsors' logos say) when it starts following, and they're only ever
-    the files in Stream control's stream folder."""
-    return _caller(request, authorization, db, limited=False)
-
-
-def _caller(request: Request, authorization: str | None, db: Session, limited: bool) -> registry.Caller:
-    scheme, _, token = (authorization or "").partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
-        raise HTTPException(status_code=401, detail=NO_TOKEN, headers={"WWW-Authenticate": "Bearer"})
-    token = token.strip()
-    wait = limits.allow(registry.hash_token(token)) if limited else 0
-    if wait:
-        raise HTTPException(
-            status_code=429, headers={"Retry-After": str(max(1, math.ceil(wait)))},
-            detail=f"This plugin is asking Farmhand too often (more than {limits.RATE:g} times a second). Farmhand keeps "
-            "its answers a few seconds anyway, so asking less often loses nothing.",
-        )
-    caller = registry.caller(db, token)
-    if caller is None:
-        raise HTTPException(status_code=401, detail=BAD_TOKEN, headers={"WWW-Authenticate": "Bearer"})
-    if caller.only_from:
-        came_from = request.client.host if request.client else None
-        if not remote.from_address(came_from, caller.only_from):
-            raise HTTPException(
-                status_code=403,
-                detail=f"Farmhand takes the \"{caller.plugin_id}\" plugin's token only from its address, "
-                f"{remote.host_of(caller.only_from)}, and this call came from {came_from or 'an unknown address'}. If the "
-                "plugin has moved, change its address on Farmhand's Plugins page (or switch off \"Only from its "
-                "address\" there).",
-            )
-    return caller
-
-
-def needs(permission: str, limited: bool = True) -> Callable[..., registry.Caller]:
-    """A dependency: the calling plugin, which must have been granted this permission (403 naming it otherwise).
-    `limited`: counted against how often it may ask (all but Stream control's files)."""
-
-    def check(caller: registry.Caller = Depends(plugin_caller if limited else file_caller)) -> registry.Caller:
-        if permission not in caller.permissions:
-            raise HTTPException(
-                status_code=403,
-                detail=f"The \"{caller.plugin_id}\" plugin hasn't been given the {permission} permission, which this "
-                "needs. Add it to the plugin's manifest; the operator grants it when installing the plugin.",
-            )
-        return caller
-
-    return check
-
 
 @router.get("/me")
 def me(caller: registry.Caller = Depends(plugin_caller)):
@@ -167,94 +96,6 @@ async def printer_events(
         events.stream(still_allowed=still_allowed, since=after), media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
-
-
-class ReportedTemps(BaseModel):
-    temp_nozzle: float | None = None
-    target_nozzle: float | None = None
-    temp_bed: float | None = None
-    target_bed: float | None = None
-
-
-class ReportedSlicer(BaseModel):
-    """What the slicer wrote into the printed file about the whole print (Prusa Connect reads it from a file it sent)."""
-
-    filament_mm: float | None = Field(None, ge=0)
-    filament_g: float | None = Field(None, ge=0)
-    estimated_seconds: float | None = Field(None, ge=0)
-    material: str | None = Field(None, max_length=40)
-
-
-class ReportedJob(BaseModel):
-    id: int  # the printer's own job number (PrusaLink's): a new number is a new print
-    state: str | None = Field(None, max_length=40)  # PRINTING, PAUSED, FINISHED, STOPPED, ERROR...
-    file: str | None = Field(None, max_length=255)  # the file's name, as it should be shown
-    display_name: str | None = Field(None, max_length=255)
-    path: str | None = Field(None, max_length=500)  # where it is on the printer
-    progress: float | None = Field(None, ge=0, le=100)
-    time_printing: float | None = Field(None, ge=0)  # seconds
-    time_remaining: float | None = Field(None, ge=0)  # seconds
-    # Beyond PrusaLink, each optional: what the plugin's server keeps of the print itself (Prusa Connect does)
-    started: dt.datetime | None = None  # when it started: used as it is (a printing time leaves out pauses)
-    print_id: str | None = Field(None, max_length=64)  # the server's own id for this print
-    filament_used: float | None = Field(None, ge=0)  # mm, measured from its start (the extruder's odometer); so far
-    slicer: ReportedSlicer | None = None
-
-
-class ReportedPrint(BaseModel):
-    """A print that has ended, as the plugin's server recorded it."""
-
-    print_id: str = Field(..., max_length=64)  # the server's own id for it (ReportedJob.print_id while it ran)
-    id: int | None = None  # the printer's job number
-    file: str | None = Field(None, max_length=255)
-    path: str | None = Field(None, max_length=500)
-    started: dt.datetime
-    ended: dt.datetime
-    outcome: str | None = Field(None, max_length=20)  # finished, cancelled, failed or unknown
-    progress: float | None = Field(None, ge=0, le=100)
-    filament_used: float | None = Field(None, ge=0)  # mm, measured from its start; left out when not measured
-    slicer: ReportedSlicer | None = None
-
-
-class ReportedDialog(BaseModel):
-    """A message the printer shows on its screen, waiting for someone (its state is then ATTENTION, say)."""
-
-    code: str | None = Field(None, max_length=40)  # Prusa's own code for it
-    title: str | None = Field(None, max_length=200)
-    text: str | None = Field(None, max_length=1000)
-
-
-class ReportedExtras(BaseModel):
-    """What a printer's server knows beyond PrusaLink (Prusa Connect does): shown on its page; odometer_e measures the
-    filament its prints use. Every field may be left out."""
-
-    material: str | None = Field(None, max_length=40)  # loaded, as the printer names it: PETG, PLA...
-    nozzle_diameter: float | None = Field(None, gt=0, le=5)  # mm
-    nozzle_hardened: bool | None = None
-    nozzle_high_flow: bool | None = None
-    temp_chamber: float | None = None
-    target_chamber: float | None = None
-    print_fan_rpm: float | None = Field(None, ge=0)
-    heatbreak_fan_rpm: float | None = Field(None, ge=0)
-    speed: float | None = Field(None, ge=0, le=1000)  # %
-    flow: float | None = Field(None, ge=0, le=1000)  # %
-    odometer_e: float | None = Field(None, ge=0)  # mm of filament the extruder has fed, ever: only ever goes up
-    dialog: ReportedDialog | None = None
-
-
-class PrinterReport(BaseModel):
-    """A Prusa printer's status, in PrusaLink's words (docs/plugins.md, "Reporting a printer's status")."""
-
-    reachable: bool = True  # false: the plugin can't hear from the printer now (say why in error)
-    error: str | None = Field(None, max_length=300)
-    state: str | None = Field(None, max_length=40)  # IDLE, BUSY, PRINTING, PAUSED, FINISHED, STOPPED, ERROR, ATTENTION, READY
-    temps: ReportedTemps = ReportedTemps()
-    printer_type: str | None = Field(None, max_length=60)  # the model, e.g. COREONE
-    firmware: str | None = Field(None, max_length=60)
-    job: ReportedJob | None = None  # the print it shows, if any (a finished one too, until it's cleared)
-    link: str | None = Field(None, max_length=500)  # where the operator can see it (its page on Prusa Connect, say)
-    extras: ReportedExtras | None = None  # beyond PrusaLink: material, nozzle, chamber, fans, a message on its screen
-    recent_prints: list[ReportedPrint] | None = Field(None, max_length=20)  # ended lately, newest first: put on its history
 
 
 @router.put("/printers/{printer_id}/status")
@@ -344,12 +185,8 @@ def _stream_file(db: Session, answer):
     """A file of Stream control's stream: `answer()` (404 while it's switched off, or when the file isn't there)."""
     if not stream_control.enabled(db):
         raise HTTPException(status_code=404, detail="Stream control is switched off.")
-    try:
+    with answer_errors():
         return answer()
-    except NotFound as e:
-        raise HTTPException(status_code=404, detail=str(e)) from None
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from None
 
 
 @router.get("/stream/pictures/{name}", dependencies=[Depends(needs("stream:read", limited=False))])

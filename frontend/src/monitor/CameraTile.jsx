@@ -57,7 +57,7 @@ function useFloating(label) {
 // top left corner floats it in a picture-in-picture window (where the browser can). `link`: the printer's own web page,
 // { url, name, printer, printerId } (Mainsail, Fluidd or PrusaLink), in the bottom right corner: its name opens it inside
 // Farmhand, the arrow beside it in a new window. `board`: the
-// computer the printer runs on ({ name: "Pi 4", model, memory_gb }), named in the top right corner. `print`: the print
+// computer the printer runs on ({ name: "Pi 4", model, memoryGb }), named in the top right corner. `print`: the print
 // under way ({ state: "printing" | "paused", progress, file }), its percentage shown left of the board. In the top left corner, beside the
 // picture-in-picture button, what the camera runs on and the size and frame rate it is sending, measured live (liveInfo.js).
 export function CameraTile({ label, cam, link, board, print, big, hidden, place, moving, target, drag, maxZoom = 4, onClick }) {
@@ -75,8 +75,8 @@ export function CameraTile({ label, cam, link, board, print, big, hidden, place,
   const z = zoom.s > maxZoom ? zoomed(zoom, maxZoom / zoom.s, 0.5, 0.5, maxZoom) : zoom; // a lower max zooms back out
   const turn = [
     cam.rotation ? `rotate(${cam.rotation}deg)` : "",
-    cam.flip_horizontal ? "scaleX(-1)" : "",
-    cam.flip_vertical ? "scaleY(-1)" : "",
+    cam.flipHorizontal ? "scaleX(-1)" : "",
+    cam.flipVertical ? "scaleY(-1)" : "",
   ].join(" ").trim();
   const fill = { width: "100%", height: "100%", objectFit: "contain", display: "block", border: 0, transform: turn || undefined };
 
@@ -216,7 +216,7 @@ export function CameraTile({ label, cam, link, board, print, big, hidden, place,
           {board && (
             <div
               data-testid="monitor-board"
-              title={[board.model || board.name, board.memory_gb && `${board.memory_gb} GB`].filter(Boolean).join(", ")}
+              title={[board.model || board.name, board.memoryGb && `${board.memoryGb} GB`].filter(Boolean).join(", ")}
               style={badge()}
             >
               {board.name}

@@ -20,6 +20,7 @@ from app import mounts, printer_links
 from app.services import printer_go2rtc as printer_go2rtc_module
 from app.services import printer_ssh
 from app.services.moonraker import client as mr_client
+from app.services.plugins import remote
 from app.services.prusalink import client as pl_client
 
 from .fake_moonraker import FakeMoonraker, FakePrinterGo2rtc
@@ -41,6 +42,18 @@ def printer_pi(monkeypatch):
 def _no_remembered_addresses(monkeypatch):
     """Where each printer last answered is forgotten between tests: every test's database starts its ids over."""
     monkeypatch.setattr(printer_links, "_answered", {})
+
+
+def _nothing_answers(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("nothing answers in the tests", request=request)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_plugins(monkeypatch):
+    """A plugin's address is never looked up for real (a made-up name like http://stream:8080 takes seconds to fail on
+    some machines): nothing answers there, as when nothing runs at an address, until a test sets remote.transport to
+    a fake plugin (tests/fake_plugin.py)."""
+    monkeypatch.setattr(remote, "transport", httpx.MockTransport(_nothing_answers))
 
 
 # Tests of POSIX behaviour (file permissions, "/" paths, real mounts) only mean something on Linux, where Farmhand

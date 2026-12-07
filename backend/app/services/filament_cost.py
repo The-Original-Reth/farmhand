@@ -221,11 +221,17 @@ def costs(db: Session, jobs: list[PrintJob]) -> dict[int, dict | None]:
     """
     out: dict[int, dict | None] = {j.id: None for j in jobs}
     jobs = [j for j in jobs if j.filament_used and j.filament_used > 0 and _stem(j.filename)]
-    if not jobs:
-        return out
+    if jobs:
+        rest = _from_gcode(db, jobs, out)
+        if rest:
+            _from_3mf(db, rest, out)
+    return out
 
-    # The G-code first: what was actually printed. Each print uses the newest copy of its file read at or before its
-    # own (the file is read once per upload, not once per print), or the oldest read if they all came later
+
+def _from_gcode(db: Session, jobs: list[PrintJob], out: dict[int, dict | None]) -> list[PrintJob]:
+    """The G-code first: what was actually printed. Each print uses the newest copy of its file read at or before its
+    own (the file is read once per upload, not once per print), or the oldest read if they all came later. Costs those
+    it can into `out`; the prints left, whose G-code wasn't read with a price and density."""
     read: dict[tuple[int, str], list[GcodeFilament]] = {}
     for f in db.scalars(
         select(GcodeFilament).where(
@@ -245,12 +251,12 @@ def costs(db: Session, jobs: list[PrintJob]) -> dict[int, dict | None]:
         f = ([c for c in copies if c.modified <= mine] or copies[:1])[-1]
         out[j.id] = _priced(j.filament_used, f.cost_per_kg, f.density, f.diameter, source="gcode", filename=j.filename,
                             bundle_id=None, version_id=None, version=None, estimated=estimated(j))
-    jobs = rest
-    if not jobs:
-        return out
+    return rest
 
-    # Then the 3MF. Only the names are read for every 3MF on these printers; settings (often 30-60 KB) only for the
-    # ones matched
+
+def _from_3mf(db: Session, jobs: list[PrintJob], out: dict[int, dict | None]) -> None:
+    """Then the 3MF each print matches on its printer, costed into `out`. Only the names are read for every 3MF on
+    these printers; settings (often 30-60 KB) only for the ones matched."""
     rows = db.execute(
         select(BundleVersion.id, BundleVersion.filename, Bundle.printer_id)
         .join(Bundle, Bundle.id == BundleVersion.bundle_id)
@@ -266,7 +272,7 @@ def costs(db: Session, jobs: list[PrintJob]) -> dict[int, dict | None]:
     }
     ids = {vid for vids in matches.values() if vids for vid in vids}
     if not ids:
-        return out
+        return
     versions = {
         v.id: v for v in db.scalars(select(BundleVersion).where(BundleVersion.id.in_(ids)).options(undefer(BundleVersion.settings)))
     }
@@ -281,4 +287,3 @@ def costs(db: Session, jobs: list[PrintJob]) -> dict[int, dict | None]:
             out[j.id] = _priced(j.filament_used, price, density, _first_number(s.get("filament_diameter")), source="3mf",
                                 filename=v.filename, bundle_id=v.bundle_id, version_id=v.id, version=v.version,
                                 estimated=estimated(j))
-    return out

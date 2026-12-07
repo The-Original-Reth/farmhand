@@ -58,7 +58,8 @@ the folders has is brought in only by Load all settings or Scan projects, never 
 
 **Plugins** (`docs/plugins.md`): other people's containers, on this machine or another on the LAN, read Farmhand only
 through the versioned plugin API (`routers/plugin_api.py`, `/plugin-api/v1/` on the API port, Bearer token,
-a permission per endpoint, optionally only from the plugin's address, rate-limited per token). It only reads, except
+a permission per endpoint, optionally only from the plugin's address, rate-limited per token: those checks are
+`routers/plugin_auth.py`, what plugins send `schemas/plugin_api.py`). It only reads, except
 `printers:report` and `printers:print`: a Prusa printer connected through a plugin (`PrinterStatusSource`, a third
 **Connection** choice in the printer forms) takes its status from the plugin's reports (`services/printer_reports.py`),
 which `prusalink/client.py` answers from in place of asking the printer, and its prints are handed to the plugin (a
@@ -120,7 +121,7 @@ contrast check stops covering them (ones no scheme changes, like the white behin
 
 **Mock backend** (`frontend/mock/`: `server.js` the Vite plugin, `core.js` the in-memory farm and shared helpers,
 `routes/<area>.js` the routes, `data.js` the sample farm): serves `/mock-api` in exactly the real API's shapes. Each
-`routes/` file gets the helpers of `core.js` and of the files before it from `ctx`, and returns its own. It is never
+`routes/` file gets the helpers of `core.js` and of the files before it in `routes/index.js` from `ctx`, and returns its own. It is never
 built into the image (`.dockerignore`). **A new or changed endpoint must be mirrored there** (`python -m app.api_routes`, then `npm run check:mock`), and Moonraker/PrusaLink
 behaviour in the backend test stand-ins (`tests/fake_moonraker.py`, `tests/fake_prusalink.py`). A typical feature
 commit touches router → service → test → `src/api/` → mock → UI.

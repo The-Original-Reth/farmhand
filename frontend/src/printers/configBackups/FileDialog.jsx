@@ -29,19 +29,19 @@ export function FileDialog({ printer, backup, file, mode, onClose }) {
   if (error) body = <div style={uiText(13, c.amber)}>{error}</div>;
   else if (!data) body = <div style={uiText(13, c.textFaint)}>Loading…</div>;
   else if (data.binary) body = <div style={uiText(13, c.textMuted)}>This file isn't text, so it can't be shown here. Download it instead.</div>;
-  else if (mode === "diff" && data.change === "same") body = <div style={uiText(13, c.textMuted)}>No changes since the backup of {fmtWhen(data.previous_taken_at)}.</div>;
+  else if (mode === "diff" && data.change === "same") body = <div style={uiText(13, c.textMuted)}>No changes since the backup of {fmtWhen(data.previousTakenAt)}.</div>;
   else if (mode === "diff") {
     body = (
       <>
         <div style={uiText(12, c.textMuted, { marginBottom: 8 })}>
-          {data.change === "added" ? "New in this backup" : "Changes"} since the backup of {fmtWhen(data.previous_taken_at)}.
+          {data.change === "added" ? "New in this backup" : "Changes"} since the backup of {fmtWhen(data.previousTakenAt)}.
         </div>
         <TextView text={data.diff} diff />
       </>
     );
   } else body = <TextView text={data.text} />;
   return (
-    <Modal title={`${file.path} · ${fmtWhen(backup.taken_at)}`} onClose={onClose} width={900}>
+    <Modal title={`${file.path} · ${fmtWhen(backup.takenAt)}`} onClose={onClose} width={900}>
       {body}
     </Modal>
   );

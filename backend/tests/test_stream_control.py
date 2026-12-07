@@ -557,7 +557,7 @@ def test_only_the_streams_brought_in_are_started_stopped_or_sent_the_design(api)
 # ------------------------------------------------------------------ what a stream plugin reads (stream:read)
 
 
-def test_a_stream_plugin_reads_the_design_and_its_files(api):
+def test_a_stream_plugin_reads_the_design_and_its_files(api, monkeypatch):
     token = add_stream_plugin(api)
     headers = {"Authorization": f"Bearer {token}"}
     assert api.get("/plugin-api/v1/stream/design", headers=headers).json() == {"enabled": False}
@@ -582,9 +582,12 @@ def test_a_stream_plugin_reads_the_design_and_its_files(api):
     got = api.get("/plugin-api/v1/stream/design", headers=headers).json()
     assert got["design"]["revision"] == 2 and got["media"]["stamps"]["images/logo.png"].startswith(f"{len(PNG) + 3}-")
 
-    # every picture copied at once (a stream with dozens of sponsors' logos): never told to slow down, though other calls are
-    assert all(api.get("/plugin-api/v1/stream/pictures/logo.png", headers=headers).status_code == 200 for _ in range(100))
-    assert any(api.get("/plugin-api/v1/stream/design", headers=headers).status_code == 429 for _ in range(100))
+    # every picture copied at once (a stream with dozens of sponsors' logos): never told to slow down, though other calls
+    # are (a small burst here, so a few calls show it)
+    monkeypatch.setattr(limits, "BURST", 5)
+    limits.reset()
+    assert all(api.get("/plugin-api/v1/stream/pictures/logo.png", headers=headers).status_code == 200 for _ in range(20))
+    assert any(api.get("/plugin-api/v1/stream/design", headers=headers).status_code == 429 for _ in range(20))
     limits.reset()
 
     other = add_stream_plugin(api, "twitch", "Twitch", permissions=("cameras:read",))

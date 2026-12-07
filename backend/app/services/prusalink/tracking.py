@@ -145,26 +145,52 @@ def _record(
         row = _open_record(db, printer.id, job_id, job_file_name(current))
     started = _started(current, now)  # when Prusa Connect says it started: used as it is
     if row is None:
-        printing = float(current.get("time_printing") or 0)
-        carried = started is None and _carried_over(db, printer.id, printing, before, now)
-        start = started or (now if carried else now - dt.timedelta(seconds=printing))
-        row = PrintJob(printer_id=printer.id, job_id=f"{job_id}@{start:%Y%m%dT%H%M%S}", filename="", status=status, start_time=start)
-        fresh = (now - started).total_seconds() <= MEASURE_FROM_START if started else (carried or printing <= MEASURE_FROM_START)
-        if odometer is not None and fresh:
-            row.job_metadata = {"odometer_start": odometer}  # its filament is measured from here
-        if carried:  # its start is put right at the next look, once the printer says how long this print has run
-            row.job_metadata = {**(row.job_metadata or {}), UNSURE: {"seen": now.timestamp(), "carried": printing}}
-        if material:
-            row.job_metadata = {**(row.job_metadata or {}), "filament_type": material}  # loaded as it started
-        if printer.status_from:  # which copy of its file was printed: the one written before this (filament_cost)
-            row.job_metadata = {**(row.job_metadata or {}), "modified": start.timestamp()}
-        db.add(row)
-        db.flush()
+        row = _new_record(db, printer, current, job_id, status, started, before, now, odometer, material)
     link.current_job_id, link.current_print_id = job_id, row.id
     touched += _close_left_open(db, printer.id, row.id, now)
     if row.end_time is not None:
         return touched  # over, and the printer is still showing it until someone clears it
 
+    _update_record(row, current, file, status, started, now, material)
+    _measure_filament(row, current, odometer)
+    row.synced_at = now
+    link.last_progress = current.get("progress")
+    if status != "in_progress":
+        row.end_time = now
+    return [*touched, row]
+
+
+def _new_record(
+    db: Session, printer: Printer, current: dict, job_id, status: str, started: dt.datetime | None,
+    before: PrintJob | None, now: dt.datetime, odometer: float | None, material: str | None,
+) -> PrintJob:
+    """A print seen for the first time, recorded: from when Prusa Connect says it started, else from how long it has
+    been printing (or from now, when that time is still the print before's); its filament measured from the odometer
+    now if it's only just begun."""
+    printing = float(current.get("time_printing") or 0)
+    carried = started is None and _carried_over(db, printer.id, printing, before, now)
+    start = started or (now if carried else now - dt.timedelta(seconds=printing))
+    row = PrintJob(printer_id=printer.id, job_id=f"{job_id}@{start:%Y%m%dT%H%M%S}", filename="", status=status, start_time=start)
+    fresh = (now - started).total_seconds() <= MEASURE_FROM_START if started else (carried or printing <= MEASURE_FROM_START)
+    if odometer is not None and fresh:
+        row.job_metadata = {"odometer_start": odometer}  # its filament is measured from here
+    if carried:  # its start is put right at the next look, once the printer says how long this print has run
+        row.job_metadata = {**(row.job_metadata or {}), UNSURE: {"seen": now.timestamp(), "carried": printing}}
+    if material:
+        row.job_metadata = {**(row.job_metadata or {}), "filament_type": material}  # loaded as it started
+    if printer.status_from:  # which copy of its file was printed: the one written before this (filament_cost)
+        row.job_metadata = {**(row.job_metadata or {}), "modified": start.timestamp()}
+    db.add(row)
+    db.flush()
+    return row
+
+
+def _update_record(
+    row: PrintJob, current: dict, file: dict, status: str, started: dt.datetime | None, now: dt.datetime,
+    material: str | None,
+) -> None:
+    """A print still running (or just ended): its name, state, times and what the printer says of its file brought up
+    to date, keeping what its metadata carries from one look to the next (_KEPT)."""
     meta = file.get("meta") if isinstance(file.get("meta"), dict) else {}
     remaining = current.get("time_remaining")
     row.filename = job_file_name(current) or row.filename or "(unnamed)"
@@ -187,6 +213,10 @@ def _record(
     if material and not row.job_metadata.get("filament_type"):
         row.job_metadata = {**row.job_metadata, "filament_type": material}
     _connect_facts(row, current)
+
+
+def _measure_filament(row: PrintJob, current: dict, odometer: float | None) -> None:
+    """The filament a print has used so far, when it's measured: by Prusa Connect, else by the odometer since it began."""
     measured = _number(current.get("filament_used"))
     start_odo = row.job_metadata.get("odometer_start")
     if measured is not None:  # Prusa Connect measured it from the start, with the extruder's odometer
@@ -195,11 +225,6 @@ def _record(
     elif isinstance(start_odo, (int, float)) and odometer is not None and odometer >= start_odo:
         row.filament_used = round(odometer - start_odo, 2)  # measured by the printer, not estimated
         row.job_metadata = {**row.job_metadata, "filament_measured": True, "odometer_last": odometer}
-    row.synced_at = now
-    link.last_progress = current.get("progress")
-    if status != "in_progress":
-        row.end_time = now
-    return [*touched, row]
 
 
 # What a print's metadata keeps from one look to the next: its filament estimate (filament_estimate.py)
