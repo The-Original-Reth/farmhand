@@ -242,28 +242,27 @@ def _ranked(rows: dict[int, dict], names: dict[int, str]) -> list[dict]:
     return listed[:TOP]
 
 
-def stats(db: Session, *, by: str = "month", count: int = 12, period: str | None = None, tz: str | None = None,
-          now: dt.datetime | None = None) -> dict:
-    """
-    The Statistics page's figures for the last `count` weeks or months (`by`), in the viewer's time zone (tz, UTC if
-    none). The per-period figures always cover them all; the totals, and the models and projects, cover only `period`
-    (one of their keys) when given, else them all. ValueError for a unit, count or period that isn't one.
-    """
-    if by not in UNITS:
-        raise ValueError('Statistics are by "week" or by "month".')
-    if not 1 <= count <= MAX_PERIODS[by]:
-        raise ValueError(f"Statistics cover 1 to {MAX_PERIODS[by]} {by}s.")
-    now = now or dt.datetime.now(dt.timezone.utc)
-    where = zone(tz)
-    windows = periods(by, count, where, now)
-    keys = [w["key"] for w in windows]
-    if period is not None and period not in keys:
-        raise ValueError(f"{period} isn't one of the {by}s shown.")
-    chosen = [w for w in windows if period is None or w["key"] == period]
-    chosen_keys = {w["key"] for w in chosen}
+def _figures(row: dict, seconds: float) -> dict:
+    """A period's outcomes, printing hours and utilization, from its counts and the seconds it covers."""
+    return {
+        **{o: row[o] for o in OUTCOMES},
+        "printing_hours": round(row["printing"] / 3600, 2),
+        "utilization": round(min(1.0, row["printing"] / seconds), 4) if seconds > 0 else None,
+    }
 
-    printers = db.scalars(select(Printer).where(Printer.decommissioned.is_(False)).order_by(Printer.name)).all()
-    ids = [p.id for p in printers]
+
+def _summed(rows: list[dict]) -> dict:
+    out = {"printing": 0.0, **_outcomes()}
+    for r in rows:
+        for k in out:
+            out[k] += r[k]
+    return out
+
+
+def _jobs(db: Session, ids: list[int], windows: list[dict]) -> tuple[list[PrintJob], int]:
+    """The prints of those printers that may have run in the periods, and how many of theirs have no start recorded."""
+    if not ids:
+        return [], 0
     jobs = list(db.scalars(
         select(PrintJob).where(
             PrintJob.printer_id.in_(ids), PrintJob.start_time.isnot(None),
@@ -271,11 +270,19 @@ def stats(db: Session, *, by: str = "month", count: int = 12, period: str | None
             PrintJob.start_time >= (windows[0]["start"] - LONGEST_PRINT).astimezone(dt.timezone.utc),
             PrintJob.start_time < windows[-1]["end"].astimezone(dt.timezone.utc),
         )
-    )) if ids else []
-    no_start = db.scalar(select(func.count()).select_from(PrintJob).where(PrintJob.printer_id.in_(ids), PrintJob.start_time.is_(None))) if ids else 0
+    ))
+    no_start = db.scalar(select(func.count()).select_from(PrintJob).where(PrintJob.printer_id.in_(ids), PrintJob.start_time.is_(None)))
+    return jobs, no_start
 
-    per_printer = {pid: {k: {"printing": 0.0, **_outcomes()} for k in keys} for pid in ids}
-    started_in: dict[int, str] = {}  # job id -> the period it started in, for those that did in one shown
+
+def _by_period(jobs: list[PrintJob], ids: list[int], windows: list[dict], now: dt.datetime) -> tuple[dict, dict[int, str]]:
+    """
+    ({printer id: {period key: {"printing": seconds, outcome: count...}}}, {job id: the period it started in}): each
+    print's printing time shared between the periods it ran in, and its outcome counted in the one it started in (the
+    second holds only prints that started in a period shown).
+    """
+    per_printer = {pid: {w["key"]: {"printing": 0.0, **_outcomes()} for w in windows} for pid in ids}
+    started_in: dict[int, str] = {}
     for j in jobs:
         span = _span(j, now)
         rows = per_printer[j.printer_id]
@@ -285,39 +292,12 @@ def stats(db: Session, *, by: str = "month", count: int = 12, period: str | None
         if key is not None:
             _count(rows[key], j)
             started_in[j.id] = key
+    return per_printer, started_in
 
-    elapsed = {w["key"]: w["elapsed"] for w in windows}
 
-    def figures(row: dict, seconds: float) -> dict:
-        return {
-            **{o: row[o] for o in OUTCOMES},
-            "printing_hours": round(row["printing"] / 3600, 2),
-            "utilization": round(min(1.0, row["printing"] / seconds), 4) if seconds > 0 else None,
-        }
-
-    def summed(rows: list[dict]) -> dict:
-        out = {"printing": 0.0, **_outcomes()}
-        for r in rows:
-            for k in out:
-                out[k] += r[k]
-        return out
-
-    chosen_seconds = sum(elapsed[k] for k in chosen_keys)
-    printers_out = []
-    for p in printers:
-        rows = per_printer[p.id]
-        printers_out.append({
-            "printer_id": p.id, "name": p.name,
-            "periods": [{"key": k, **figures(rows[k], elapsed[k])} for k in keys],
-            "total": figures(summed([rows[k] for k in chosen_keys]), chosen_seconds),
-        })
-    farm_periods = []
-    for k in keys:
-        row = summed([per_printer[pid][k] for pid in ids])
-        farm_periods.append({"key": k, **figures(row, elapsed[k] * len(ids))})
-
-    # what the prints started in the chosen periods add up to
-    picked = [j for j in jobs if started_in.get(j.id) in chosen_keys]
+def _totals(db: Session, picked: list[PrintJob], no_start: int, farm_total: dict, farm_seconds: float
+            ) -> tuple[dict, dict[int, tuple[float | None, bool]]]:
+    """What the prints started in the chosen periods add up to, and the weights of those that used filament."""
     totals = {**_outcomes(), "prints": len(picked), "filament_mm": 0.0, "grams": 0.0, "weighed": 0, "unweighed": 0,
               "estimated": 0, "no_filament": 0, "no_start": no_start}
     for j in picked:
@@ -336,11 +316,13 @@ def stats(db: Session, *, by: str = "month", count: int = 12, period: str | None
             totals["estimated"] += 1 if estimated else 0
     totals["filament_mm"] = round(totals["filament_mm"], 1)
     totals["grams"] = round(totals["grams"], 1) if totals["weighed"] else None
-    farm_total = summed([per_printer[pid][k] for pid in ids for k in chosen_keys])
     totals["printing_hours"] = round(farm_total["printing"] / 3600, 2)
-    totals["utilization"] = round(min(1.0, farm_total["printing"] / (chosen_seconds * len(ids))), 4) if ids and chosen_seconds > 0 else None
+    totals["utilization"] = round(min(1.0, farm_total["printing"] / farm_seconds), 4) if farm_seconds > 0 else None
+    return totals, weights
 
-    # the most printed models and projects
+
+def _top(db: Session, picked: list[PrintJob], weights: dict[int, tuple[float | None, bool]]) -> tuple[dict, dict]:
+    """The "models" and "projects" figures: the most printed of each, and the prints that couldn't be placed."""
     placed = _placed(db, picked)
     model_rows: dict[int, dict] = {}
     project_rows: dict[int, dict] = {}
@@ -368,6 +350,49 @@ def stats(db: Session, *, by: str = "month", count: int = 12, period: str | None
                         r["grams"] = (r["grams"] or 0) + grams
     model_names = dict(db.execute(select(SourceModel.id, SourceModel.name).where(SourceModel.id.in_(model_rows))).all()) if model_rows else {}
     project_names = dict(db.execute(select(Project.id, Project.name).where(Project.id.in_(project_rows))).all()) if project_rows else {}
+    return (
+        {"top": _ranked(model_rows, model_names), "count": len(model_rows), "unmatched": unmatched, "no_model": no_model},
+        {"top": _ranked(project_rows, project_names), "count": len(project_rows), "unmatched": unmatched, "no_project": no_project},
+    )
+
+
+def stats(db: Session, *, by: str = "month", count: int = 12, period: str | None = None, tz: str | None = None,
+          now: dt.datetime | None = None) -> dict:
+    """
+    The Statistics page's figures for the last `count` weeks or months (`by`), in the viewer's time zone (tz, UTC if
+    none). The per-period figures always cover them all; the totals, and the models and projects, cover only `period`
+    (one of their keys) when given, else them all. ValueError for a unit, count or period that isn't one.
+    """
+    if by not in UNITS:
+        raise ValueError('Statistics are by "week" or by "month".')
+    if not 1 <= count <= MAX_PERIODS[by]:
+        raise ValueError(f"Statistics cover 1 to {MAX_PERIODS[by]} {by}s.")
+    now = now or dt.datetime.now(dt.timezone.utc)
+    windows = periods(by, count, zone(tz), now)
+    keys = [w["key"] for w in windows]
+    if period is not None and period not in keys:
+        raise ValueError(f"{period} isn't one of the {by}s shown.")
+    chosen_keys = {k for k in keys if period is None or k == period}
+    elapsed = {w["key"]: w["elapsed"] for w in windows}
+    chosen_seconds = sum(elapsed[k] for k in chosen_keys)
+
+    printers = db.scalars(select(Printer).where(Printer.decommissioned.is_(False)).order_by(Printer.name)).all()
+    ids = [p.id for p in printers]
+    jobs, no_start = _jobs(db, ids, windows)
+    per_printer, started_in = _by_period(jobs, ids, windows, now)
+
+    printers_out = [{
+        "printer_id": p.id, "name": p.name,
+        "periods": [{"key": k, **_figures(per_printer[p.id][k], elapsed[k])} for k in keys],
+        "total": _figures(_summed([per_printer[p.id][k] for k in chosen_keys]), chosen_seconds),
+    } for p in printers]
+    farm_periods = [{"key": k, **_figures(_summed([per_printer[pid][k] for pid in ids]), elapsed[k] * len(ids))}
+                    for k in keys]
+
+    picked = [j for j in jobs if started_in.get(j.id) in chosen_keys]
+    farm_total = _summed([per_printer[pid][k] for pid in ids for k in chosen_keys])
+    totals, weights = _totals(db, picked, no_start, farm_total, chosen_seconds * len(ids))
+    models, projects = _top(db, picked, weights)
 
     return {
         "by": by,
@@ -377,6 +402,6 @@ def stats(db: Session, *, by: str = "month", count: int = 12, period: str | None
         "farm": farm_periods,
         "printers": printers_out,
         "totals": totals,
-        "models": {"top": _ranked(model_rows, model_names), "count": len(model_rows), "unmatched": unmatched, "no_model": no_model},
-        "projects": {"top": _ranked(project_rows, project_names), "count": len(project_rows), "unmatched": unmatched, "no_project": no_project},
+        "models": models,
+        "projects": projects,
     }
