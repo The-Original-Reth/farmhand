@@ -113,7 +113,7 @@ function PrinterLive({ printer, sections, refreshPrinters, children }) {
 
 // One printer: its 3MF search, details and notes, Moonraker or PrusaLink with maintenance, its 3MF files and history
 export function PrinterPage({ printerId, compareSelection, toggleCompareSelect, onDeleted }) {
-  const { printers, bundlesForPrinter, modelsForPrinter, versionsByBundle, modelsForBundle, refreshPrinters, putBundle } = useData();
+  const { printers, bundlesForPrinter, modelsForPrinter, modelsForBundle, refreshPrinters } = useData();
   const expansion = useBundleExpansion();
   const phone = usePhone(); // the printer card stacks its buttons under the name
   const [editPrinterOpen, setEditPrinterOpen] = useState(false);
@@ -183,86 +183,10 @@ export function PrinterPage({ printerId, compareSelection, toggleCompareSelect, 
           )}
         </div>
       )}
-      <div>
-        <SectionLabel>Printer</SectionLabel>
-        <div
-          style={{
-            border: `1px solid ${c.border}`,
-            borderRadius: 4,
-            padding: 14,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            flexWrap: phone ? "wrap" : undefined,
-            background: c.panel,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
-            <div
-              style={{
-                width: 64,
-                height: 64,
-                borderRadius: 4,
-                border: `1px solid ${c.border}`,
-                background: c.panelAlt,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
-              }}
-            >
-              <Printer size={26} color={c.teal} strokeWidth={1.4} />
-            </div>
-            <div>
-              <div style={uiText(15, c.heading, { display: "flex", alignItems: "center", gap: 8 })}>
-                {printer.name}
-                {allBundles.length > 0 && <Lock size={13} color={c.textFaint} />}
-              </div>
-              <div style={uiText(13, c.textMuted, { marginTop: 3 })}>{printer.kind}</div>
-              <div style={{ display: "flex", gap: "4px 14px", marginTop: 8, flexWrap: "wrap" }}>
-                <div style={monoText(12, printer.wired ? c.textPrimary : c.textFaint, { display: "flex", alignItems: "center", gap: 5 })}>
-                  <Cable size={12} color={printer.wired ? c.teal : c.textFaint} />
-                  {printer.wired || "—"}
-                </div>
-                <div style={monoText(12, printer.wireless ? c.heading : c.textFaint, { display: "flex", alignItems: "center", gap: 5 })}>
-                  <Wifi size={12} color={c.textFaint} />
-                  {printer.wireless || "—"}
-                </div>
-              </div>
-            </div>
-          </div>
-          {/* on a phone, a line of its own under the name, the buttons first */}
-          <div style={phone ? { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", width: "100%" } : { display: "flex", flexDirection: "column", gap: 5, alignItems: "flex-end", flexShrink: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: phone ? 0 : 3 }}>
-              <WebUiButton printer={printer} orDash={false} style={toolButton(12)} />
-              <button onClick={() => setEditPrinterOpen(true)} style={toolButton(12)}>
-                <Pencil size={12} />
-                Edit
-              </button>
-            </div>
-            {printer.decommissioned && (
-              <button
-                data-testid="delete-printer"
-                onClick={() => setDeleteOpen(true)}
-                disabled={allBundles.length > 0}
-                title={
-                  allBundles.length > 0
-                    ? `It still has ${plural(allBundles.length, "3MF file")}. Delete ${allBundles.length === 1 ? "it" : "them"} first, then the printer can be deleted.`
-                    : "Delete this decommissioned printer from Farmhand"
-                }
-                style={toolButton(12, { marginBottom: 3, color: c.danger, opacity: allBundles.length > 0 ? 0.5 : 1, cursor: allBundles.length > 0 ? "default" : "pointer" })}
-              >
-                <Trash2 size={12} />
-                Delete
-              </button>
-            )}
-            {printer.decommissioned ? <Badge>decommissioned</Badge> : <Badge tone="green">active</Badge>}
-            <Badge tone="teal">{allBundles.length} 3MF</Badge>
-            <Badge tone="teal">{modelCount} Models</Badge>
-          </div>
-        </div>
-      </div>
+      <PrinterCard
+        printer={printer} bundleCount={allBundles.length} modelCount={modelCount} phone={phone}
+        onEdit={() => setEditPrinterOpen(true)} onDelete={() => setDeleteOpen(true)}
+      />
 
       <SubPrinters
         printer={printer}
@@ -277,72 +201,174 @@ export function PrinterPage({ printerId, compareSelection, toggleCompareSelect, 
       <NotesSection key={printer.id} kind="printer" owner={printer} />
 
       <PrinterLive printer={printer} sections={sections} refreshPrinters={refreshPrinters}>
-        <div data-testid="threemf-group">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", columnGap: 12, flexWrap: "wrap", marginBottom: sections.isOpen("threemf") ? 10 : 0 }}>
-            <SectionToggle open={sections.isOpen("threemf")} onToggle={() => sections.toggle("threemf")} controlsId="threemf-body" testId="toggle-threemf">
-              3MF files on {printer.name}
-              <span style={{ color: c.textFaint }}>({allBundles.length})</span>
-            </SectionToggle>
-            {sections.isOpen("threemf") && <VersionsToggleAll bundleList={pBundles} expansion={expansion} />}
-          </div>
-          {sections.isOpen("threemf") && (
-          <div id="threemf-body">
-          {filterSub && (
-            <div data-testid="sub-printer-filter-note" style={uiText(13, c.textMuted, { padding: "0 4px 10px", lineHeight: 1.6 })}>
-              Showing only the 3MF files sliced with <span style={monoText(12, c.heading)}>{filterSub.name}</span>.{" "}
-              <button onClick={() => setSubFilter(null)} style={linkButton()}>
-                Show all
-              </button>
-            </div>
-          )}
-          {searching && pBundles.length === 0 && (
-            <div data-testid="printer-3mf-search-empty" style={uiText(13, c.textMuted, { padding: "12px 4px", lineHeight: 1.7 })}>
-              No 3MF files on {printer.name} match <b style={{ color: c.heading }}>“{query.trim()}”</b>. Every word has to match a file name, a model, the slicer or the notes.{" "}
-              <button
-                onClick={() => setQuery("")}
-                style={linkButton()}
-              >
-                Clear search
-              </button>
-            </div>
-          )}
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {pBundles.map((b) => (
-              <BundleCard
-                key={b.id}
-                bundle={b}
-                versions={versionsByBundle[b.id] || []}
-                expansion={expansion}
-                compareSelection={compareSelection}
-                onToggleCompare={toggleCompareSelect}
-                title={
-                  <>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                      <FileBox size={15} color={c.textFaint} />
-                      <EditableName
-                        value={b.name}
-                        label="this 3MF file" extension=".3mf" boxed
-                        testId="bundle-name"
-                        textStyle={{ ...mono, fontSize: fs(13) }}
-                        onSave={async (name) => putBundle(await renameBundle(b, name))}
-                      >
-                        <span style={monoText(13, "inherit")}><Highlighted text={b.name} words={words} /></span>
-                      </EditableName>
-                      <Badge>{b.slicer}</Badge>
-                    </div>
-                    <div style={uiText(12, c.textFaint, { paddingLeft: 23 })}>
-                      from <Highlighted text={modelsForBundle(b).map((m) => m.name).join(" + ")} words={words} />
-                    </div>
-                  </>
-                }
-              />
-            ))}
-          </div>
-          </div>
-          )}
-        </div>
-
+        <PrinterThreemfs
+          printer={printer} bundles={pBundles} bundleCount={allBundles.length} sections={sections}
+          expansion={expansion} filterSub={filterSub} onShowAll={() => setSubFilter(null)} query={query}
+          words={words} searching={searching} onClearSearch={() => setQuery("")}
+          compareSelection={compareSelection} toggleCompareSelect={toggleCompareSelect}
+        />
       </PrinterLive>
+    </div>
+  );
+}
+
+// The printer's own card: its name, type and IPs, its web page and Edit (Delete once it's decommissioned), and its counts
+function PrinterCard({ printer, bundleCount, modelCount, phone, onEdit, onDelete }) {
+  return (
+    <div>
+      <SectionLabel>Printer</SectionLabel>
+      <div
+        style={{
+          border: `1px solid ${c.border}`,
+          borderRadius: 4,
+          padding: 14,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          flexWrap: phone ? "wrap" : undefined,
+          background: c.panel,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+          <div
+            style={{
+              width: 64,
+              height: 64,
+              borderRadius: 4,
+              border: `1px solid ${c.border}`,
+              background: c.panelAlt,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            <Printer size={26} color={c.teal} strokeWidth={1.4} />
+          </div>
+          <div>
+            <div style={uiText(15, c.heading, { display: "flex", alignItems: "center", gap: 8 })}>
+              {printer.name}
+              {bundleCount > 0 && <Lock size={13} color={c.textFaint} />}
+            </div>
+            <div style={uiText(13, c.textMuted, { marginTop: 3 })}>{printer.kind}</div>
+            <div style={{ display: "flex", gap: "4px 14px", marginTop: 8, flexWrap: "wrap" }}>
+              <div style={monoText(12, printer.wired ? c.textPrimary : c.textFaint, { display: "flex", alignItems: "center", gap: 5 })}>
+                <Cable size={12} color={printer.wired ? c.teal : c.textFaint} />
+                {printer.wired || "—"}
+              </div>
+              <div style={monoText(12, printer.wireless ? c.heading : c.textFaint, { display: "flex", alignItems: "center", gap: 5 })}>
+                <Wifi size={12} color={c.textFaint} />
+                {printer.wireless || "—"}
+              </div>
+            </div>
+          </div>
+        </div>
+        {/* on a phone, a line of its own under the name, the buttons first */}
+        <div style={phone ? { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", width: "100%" } : { display: "flex", flexDirection: "column", gap: 5, alignItems: "flex-end", flexShrink: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: phone ? 0 : 3 }}>
+            <WebUiButton printer={printer} orDash={false} style={toolButton(12)} />
+            <button onClick={onEdit} style={toolButton(12)}>
+              <Pencil size={12} />
+              Edit
+            </button>
+          </div>
+          {printer.decommissioned && (
+            <button
+              data-testid="delete-printer"
+              onClick={onDelete}
+              disabled={bundleCount > 0}
+              title={
+                bundleCount > 0
+                  ? `It still has ${plural(bundleCount, "3MF file")}. Delete ${bundleCount === 1 ? "it" : "them"} first, then the printer can be deleted.`
+                  : "Delete this decommissioned printer from Farmhand"
+              }
+              style={toolButton(12, { marginBottom: 3, color: c.danger, opacity: bundleCount > 0 ? 0.5 : 1, cursor: bundleCount > 0 ? "default" : "pointer" })}
+            >
+              <Trash2 size={12} />
+              Delete
+            </button>
+          )}
+          {printer.decommissioned ? <Badge>decommissioned</Badge> : <Badge tone="green">active</Badge>}
+          <Badge tone="teal">{bundleCount} 3MF</Badge>
+          <Badge tone="teal">{modelCount} Models</Badge>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// The 3MF files on the printer (bundles: those the search and the sub-printer filter leave, of bundleCount), each a
+// BundleCard, with what the search or filter is hiding
+function PrinterThreemfs({
+  printer, bundles: pBundles, bundleCount, sections, expansion, filterSub, onShowAll, query, words, searching, onClearSearch,
+  compareSelection, toggleCompareSelect,
+}) {
+  const { versionsByBundle, modelsForBundle, putBundle } = useData();
+  return (
+    <div data-testid="threemf-group">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", columnGap: 12, flexWrap: "wrap", marginBottom: sections.isOpen("threemf") ? 10 : 0 }}>
+        <SectionToggle open={sections.isOpen("threemf")} onToggle={() => sections.toggle("threemf")} controlsId="threemf-body" testId="toggle-threemf">
+          3MF files on {printer.name}
+          <span style={{ color: c.textFaint }}>({bundleCount})</span>
+        </SectionToggle>
+        {sections.isOpen("threemf") && <VersionsToggleAll bundleList={pBundles} expansion={expansion} />}
+      </div>
+      {sections.isOpen("threemf") && (
+      <div id="threemf-body">
+      {filterSub && (
+        <div data-testid="sub-printer-filter-note" style={uiText(13, c.textMuted, { padding: "0 4px 10px", lineHeight: 1.6 })}>
+          Showing only the 3MF files sliced with <span style={monoText(12, c.heading)}>{filterSub.name}</span>.{" "}
+          <button onClick={onShowAll} style={linkButton()}>
+            Show all
+          </button>
+        </div>
+      )}
+      {searching && pBundles.length === 0 && (
+        <div data-testid="printer-3mf-search-empty" style={uiText(13, c.textMuted, { padding: "12px 4px", lineHeight: 1.7 })}>
+          No 3MF files on {printer.name} match <b style={{ color: c.heading }}>“{query.trim()}”</b>. Every word has to match a file name, a model, the slicer or the notes.{" "}
+          <button
+            onClick={onClearSearch}
+            style={linkButton()}
+          >
+            Clear search
+          </button>
+        </div>
+      )}
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {pBundles.map((b) => (
+          <BundleCard
+            key={b.id}
+            bundle={b}
+            versions={versionsByBundle[b.id] || []}
+            expansion={expansion}
+            compareSelection={compareSelection}
+            onToggleCompare={toggleCompareSelect}
+            title={
+              <>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                  <FileBox size={15} color={c.textFaint} />
+                  <EditableName
+                    value={b.name}
+                    label="this 3MF file" extension=".3mf" boxed
+                    testId="bundle-name"
+                    textStyle={{ ...mono, fontSize: fs(13) }}
+                    onSave={async (name) => putBundle(await renameBundle(b, name))}
+                  >
+                    <span style={monoText(13, "inherit")}><Highlighted text={b.name} words={words} /></span>
+                  </EditableName>
+                  <Badge>{b.slicer}</Badge>
+                </div>
+                <div style={uiText(12, c.textFaint, { paddingLeft: 23 })}>
+                  from <Highlighted text={modelsForBundle(b).map((m) => m.name).join(" + ")} words={words} />
+                </div>
+              </>
+            }
+          />
+        ))}
+      </div>
+      </div>
+      )}
     </div>
   );
 }

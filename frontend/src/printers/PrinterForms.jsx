@@ -207,36 +207,59 @@ function ConnectionFields({ conn, setConn, ips, saved = null }) {
   );
 }
 
+// The fields both printer forms ask: name, type, the two IPs, the Camera switch and the connection. printer: the one
+// being edited (its values to start from), or null when adding.
+function usePrinterFields(printer = null) {
+  const [name, setName] = useState(printer?.name ?? "");
+  const [kind, setKind] = useState(printer?.kind || "");
+  const [wiredIp, setWiredIp] = useState(printer?.wired || "");
+  const [wirelessIp, setWirelessIp] = useState(printer?.wireless || "");
+  const [cameraNetwork, setCameraNetwork] = useState(printer?.cameraNetworkChoice || null); // the Camera switch (null: not chosen)
+  const [conn, setConn] = useState(() => newConnection(printer));
+  const wired = wiredIp.trim();
+  const wireless = wirelessIp.trim();
+  return {
+    name, setName, kind, setKind, wiredIp, setWiredIp, wirelessIp, setWirelessIp, cameraNetwork, setCameraNetwork, conn, setConn,
+    // what's sent for them (the camera network apart: Add leaves it out when not chosen, Edit sends "")
+    sent: () => ({ name: name.trim(), kind: kind.trim(), wiredIp: wired, wirelessIp: wireless, ...connectionFields(conn) }),
+    camera: () => savedNetwork(cameraNetwork, wired, wireless),
+  };
+}
+
+// Those fields on the page. adding: the Add form's labels ("(optional)") and its hint for the name; saved: as for
+// ConnectionFields.
+function PrinterFields({ f, adding = false, saved = null }) {
+  const optional = adding ? " (optional)" : "";
+  const ips = [f.wiredIp.trim(), f.wirelessIp.trim()];
+  return (
+    <>
+      <TextField label="Name" value={f.name} onChange={f.setName} placeholder={adding ? "Must match the printer profile name inside your 3MF files exactly" : "Unique printer name"} />
+      <TextField label={`Type${optional}`} value={f.kind} onChange={f.setKind} placeholder="e.g. Prusa Core One" />
+      <TextField label={`Wired IP${optional}`} value={f.wiredIp} onChange={f.setWiredIp} placeholder="e.g. 10.0.6.21" />
+      <TextField label={`Wireless IP${optional}`} value={f.wirelessIp} onChange={f.setWirelessIp} placeholder="e.g. 10.0.6.121" />
+      <CameraNetworkSwitch value={f.cameraNetwork} onChange={f.setCameraNetwork} wiredIp={ips[0]} wirelessIp={ips[1]} />
+      <ConnectionFields conn={f.conn} setConn={f.setConn} ips={ips} saved={saved} />
+    </>
+  );
+}
+
 export function AddPrinterForm({ onClose }) {
   const { putPrinter } = useData();
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState("");
-  const [wiredIp, setWiredIp] = useState("");
-  const [wirelessIp, setWirelessIp] = useState("");
-  const [cameraNetwork, setCameraNetwork] = useState(null); // the Camera switch (null: not chosen)
-  const [conn, setConn] = useState(() => newConnection());
+  const f = usePrinterFields();
   const { busy: submitting, error: errorMsg, setError: setErrorMsg, run } = useAction();
 
   const handleSubmit = async () => {
     setErrorMsg(null);
-    if (!name.trim()) return setErrorMsg("A printer needs a name.");
+    if (!f.name.trim()) return setErrorMsg("A printer needs a name.");
     await run(async () => {
-      putPrinter(await createPrinter({
-        name: name.trim(), kind: kind.trim(), wiredIp: wiredIp.trim(), wirelessIp: wirelessIp.trim(), ...connectionFields(conn),
-        cameraNetwork: savedNetwork(cameraNetwork, wiredIp.trim(), wirelessIp.trim()) || undefined,
-      }));
+      putPrinter(await createPrinter({ ...f.sent(), cameraNetwork: f.camera() || undefined }));
       onClose();
     });
   };
 
   return (
     <>
-      <TextField label="Name" value={name} onChange={setName} placeholder="Must match the printer profile name inside your 3MF files exactly" />
-      <TextField label="Type (optional)" value={kind} onChange={setKind} placeholder="e.g. Prusa Core One" />
-      <TextField label="Wired IP (optional)" value={wiredIp} onChange={setWiredIp} placeholder="e.g. 10.0.6.21" />
-      <TextField label="Wireless IP (optional)" value={wirelessIp} onChange={setWirelessIp} placeholder="e.g. 10.0.6.121" />
-      <CameraNetworkSwitch value={cameraNetwork} onChange={setCameraNetwork} wiredIp={wiredIp.trim()} wirelessIp={wirelessIp.trim()} />
-      <ConnectionFields conn={conn} setConn={setConn} ips={[wiredIp.trim(), wirelessIp.trim()]} />
+      <PrinterFields f={f} adding />
       <div style={uiText(11, c.textFaint, { marginBottom: 14, lineHeight: 1.5 })}>
         The name is the printer's unique key, and it's what a 3MF upload is matched against — it has to be spelled exactly like the printer profile your slicer put in the file (including capitalization and spaces).
       </div>
@@ -247,30 +270,21 @@ export function AddPrinterForm({ onClose }) {
 
 export function EditPrinterForm({ printer, onClose }) {
   const { putPrinter, bundlesForPrinter } = useData();
-  const [name, setName] = useState(printer.name);
-  const [kind, setKind] = useState(printer.kind || "");
-  const [wiredIp, setWiredIp] = useState(printer.wired || "");
-  const [wirelessIp, setWirelessIp] = useState(printer.wireless || "");
-  const [cameraNetwork, setCameraNetwork] = useState(printer.cameraNetworkChoice || null); // the Camera switch (null: not chosen)
+  const f = usePrinterFields(printer);
   const [decommissioned, setDecommissioned] = useState(!!printer.decommissioned);
-  const [conn, setConn] = useState(() => newConnection(printer));
   const { busy: submitting, error: errorMsg, setError: setErrorMsg, run } = useAction();
   const hasFiles = bundlesForPrinter(printer.id).length > 0;
 
   const handleSubmit = async () => {
     setErrorMsg(null);
-    if (!name.trim()) return setErrorMsg("A printer needs a name.");
+    if (!f.name.trim()) return setErrorMsg("A printer needs a name.");
     await run(async () => {
       putPrinter(await updatePrinter(printer.id, {
-        name: name.trim(),
-        kind: kind.trim(),
-        wiredIp: wiredIp.trim(),
-        wirelessIp: wirelessIp.trim(),
+        ...f.sent(),
         decommissioned,
-        ...connectionFields(conn),
-        cameraNetwork: savedNetwork(cameraNetwork, wiredIp.trim(), wirelessIp.trim()), // "" when not chosen, or its IP has gone
+        cameraNetwork: f.camera(), // "" when not chosen, or its IP has gone
         // back to its own PrusaLink from a plugin
-        ...(conn.type === "prusalink" && printer.statusFrom ? { statusFrom: "" } : {}),
+        ...(f.conn.type === "prusalink" && printer.statusFrom ? { statusFrom: "" } : {}),
       }));
       onClose();
     });
@@ -278,12 +292,7 @@ export function EditPrinterForm({ printer, onClose }) {
 
   return (
     <>
-      <TextField label="Name" value={name} onChange={setName} placeholder="Unique printer name" />
-      <TextField label="Type" value={kind} onChange={setKind} placeholder="e.g. Prusa Core One" />
-      <TextField label="Wired IP" value={wiredIp} onChange={setWiredIp} placeholder="e.g. 10.0.6.21" />
-      <TextField label="Wireless IP" value={wirelessIp} onChange={setWirelessIp} placeholder="e.g. 10.0.6.121" />
-      <CameraNetworkSwitch value={cameraNetwork} onChange={setCameraNetwork} wiredIp={wiredIp.trim()} wirelessIp={wirelessIp.trim()} />
-      <ConnectionFields conn={conn} setConn={setConn} ips={[wiredIp.trim(), wirelessIp.trim()]} saved={printer} />
+      <PrinterFields f={f} saved={printer} />
       <label style={{ display: "flex", alignItems: "center", gap: 8, ...ui, fontSize: fs(13), color: c.textMuted, marginBottom: 14, cursor: "pointer" }}>
         <input
           type="checkbox"
@@ -293,7 +302,7 @@ export function EditPrinterForm({ printer, onClose }) {
         />
         Decommissioned (retired — kept for its history, but not offered for new uploads)
       </label>
-      {hasFiles && name.trim() !== printer.name && (
+      {hasFiles && f.name.trim() !== printer.name && (
         <div style={uiText(11, c.textFaint, { marginBottom: 14, lineHeight: 1.5 })}>
           Renaming is safe for the files already here: they stay locked to this printer, and files sliced under the old
           name will still be matched to it.
