@@ -95,16 +95,16 @@ export function MoonrakerCard({ printer, mr, summary, open = true, onToggle }) {
   let line = "Checking the connection…";
   if (status) {
     if (status.reachable) {
-      const ready = status.klippy_state === "ready";
+      const ready = status.klippyState === "ready";
       dot = ready ? c.green : c.amber;
-      line = `Connected${status.klippy_state ? ` · Klipper ${status.klippy_state}` : ""}${status.moonraker_version ? ` · Moonraker ${status.moonraker_version}` : ""}`;
+      line = `Connected${status.klippyState ? ` · Klipper ${status.klippyState}` : ""}${status.moonrakerVersion ? ` · Moonraker ${status.moonrakerVersion}` : ""}`;
     } else {
       dot = c.danger;
       line = status.error || "Can't reach Moonraker.";
     }
   }
-  const lastSync = stats?.last_sync_at || status?.last_sync_at;
-  const lastSyncError = syncError || stats?.last_sync_error;
+  const lastSync = stats?.lastSyncAt || status?.lastSyncAt;
+  const lastSyncError = syncError || stats?.lastSyncError;
 
   return (
     <div data-testid="moonraker-card">
@@ -141,18 +141,18 @@ export function MoonrakerCard({ printer, mr, summary, open = true, onToggle }) {
             testId="moonraker-job"
             file={status.print.file}
             progress={status.print.progress}
-            printed={status.print.print_duration}
-            left={status.print.state === "printing" ? status.print.time_remaining : null}
+            printed={status.print.printDuration}
+            left={status.print.state === "printing" ? status.print.timeRemaining : null}
             paused={status.print.state === "paused"}
             note={status.print.state === "paused" ? "paused" : null}
           />
         )}
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8, marginTop: 12 }}>
-          <StatTile label="Prints" value={totals ? totals.total_jobs.toLocaleString() : "—"} hint="All jobs the printer has recorded" />
-          <StatTile label="Print time" value={totals ? fmtDuration(totals.total_print_time) : "—"} hint="Time spent printing (pauses not counted)" />
-          <StatTile label="Filament used" value={totals ? fmtMetres(totals.total_filament_used) : "—"} />
-          <StatTile label="Longest print" value={totals ? fmtDuration(totals.longest_print) : "—"} />
+          <StatTile label="Prints" value={totals ? totals.totalJobs.toLocaleString() : "—"} hint="All jobs the printer has recorded" />
+          <StatTile label="Print time" value={totals ? fmtDuration(totals.totalPrintTime) : "—"} hint="Time spent printing (pauses not counted)" />
+          <StatTile label="Filament used" value={totals ? fmtMetres(totals.totalFilamentUsed) : "—"} />
+          <StatTile label="Longest print" value={totals ? fmtDuration(totals.longestPrint) : "—"} />
         </div>
 
         <div data-testid="moonraker-sync-state" style={uiText(12, lastSyncError ? c.amber : c.textFaint, { marginTop: 10, lineHeight: 1.6 })}>

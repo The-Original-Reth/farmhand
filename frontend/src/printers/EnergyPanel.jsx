@@ -23,7 +23,7 @@ export function EnergyPanel({ printer, syncTick, open = true, onToggle }) {
   const max = Math.max(1e-9, ...periods.map((p) => Math.max(p.prints, p.whole ?? 0)));
   const now = new Date();
   const thisPeriod = periods.find((p) => p.key === periodKey(now, by));
-  const printsKwh = data?.print_total_kwh ?? data?.print_jobs_kwh ?? null;
+  const printsKwh = data?.printTotalKwh ?? data?.printJobsKwh ?? null;
   const cols = "90px minmax(0, 1fr) 100px 80px 110px 80px 60px";
   // a month's or year's cost: its months' kWh (prints, or the whole printer) at each month's price; null when no month
   // in it has both a figure and a price
@@ -65,8 +65,8 @@ export function EnergyPanel({ printer, syncTick, open = true, onToggle }) {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
               <StatTile
                 label="Whole printer (meter)"
-                value={fmtKwh(data.meter?.energy_kwh)}
-                hint={data.meter ? `${data.meter.sensor}, read ${fmtWhen(data.meter.taken_at)}. Idle time included.` : "No meter reading yet"}
+                value={fmtKwh(data.meter?.energyKwh)}
+                hint={data.meter ? `${data.meter.sensor}, read ${fmtWhen(data.meter.takenAt)}. Idle time included.` : "No meter reading yet"}
               />
               <StatTile label="Used by prints" value={fmtKwh(printsKwh)} hint="All prints the printer has recorded" />
               <StatTile label={by === "month" ? "This month, prints" : "This year, prints"} value={fmtKwh(thisPeriod?.prints ?? 0)} />
@@ -125,7 +125,7 @@ export function EnergyPanel({ printer, syncTick, open = true, onToggle }) {
               Prints: each print's own energy, from the printer's history.{" "}
               <span style={{ display: "inline-block", width: 10, height: 6, background: c.tealDim, border: `1px solid ${c.teal}`, borderRadius: 1, margin: "0 5px 0 6px" }} />
               Whole printer, idle included: from the power meter readings Farmhand takes
-              {data.meter ? ` (since ${new Date(data.meter.first_reading_at).toLocaleDateString()}).` : ", once there are some."}{" "}
+              {data.meter ? ` (since ${new Date(data.meter.firstReadingAt).toLocaleDateString()}).` : ", once there are some."}{" "}
               Costs: each month's kWh at that month's price per kWh, set on the Power page.
             </div>
           </>

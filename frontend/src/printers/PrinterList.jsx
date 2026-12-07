@@ -114,10 +114,10 @@ export function PrinterList({ setPath, sort: printerSort, onSortChange }) {
                 </span>
               )}
               {p.service.state === "due" && (
-                <span data-testid="printer-service-due" title={`${Math.floor(p.service.hours_since).toLocaleString()} print hours since the last service`}>
+                <span data-testid="printer-service-due" title={`${Math.floor(p.service.hoursSince).toLocaleString()} print hours since the last service`}>
                   <Badge tone="danger">
                     <Wrench size={11} />
-                    {p.service.interval_hours.toLocaleString()} h service due
+                    {p.service.intervalHours.toLocaleString()} h service due
                   </Badge>
                 </span>
               )}

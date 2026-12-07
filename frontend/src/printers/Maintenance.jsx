@@ -32,9 +32,9 @@ const atHours = (h) => (h == null ? "" : ` · at ${hoursText(h)} print hours`);
 // " · at 1,234.5 print hours (48.0 since it was added)": the printer's total print hours when it was done, and how many
 // it printed in between; "" when the printer didn't say
 const doneAtHours = (e) => {
-  if (e.end_printtime_hours == null) return "";
-  const between = e.start_printtime_hours == null ? null : Math.max(0, e.end_printtime_hours - e.start_printtime_hours);
-  return `${atHours(e.end_printtime_hours)}${between == null ? "" : ` (${hoursText(between)} since it was added)`}`;
+  if (e.endPrinttimeHours == null) return "";
+  const between = e.startPrinttimeHours == null ? null : Math.max(0, e.endPrinttimeHours - e.startPrinttimeHours);
+  return `${atHours(e.endPrinttimeHours)}${between == null ? "" : ` (${hoursText(between)} since it was added)`}`;
 };
 
 function MaintenanceRow({ entry, onDone, onEdit, onDelete }) {
@@ -50,11 +50,11 @@ function MaintenanceRow({ entry, onDone, onEdit, onDelete }) {
           {done && <Badge>done</Badge>}
         </div>
         <div data-testid="maintenance-added-when" style={monoText(11, c.textFaint, { marginTop: 4 })}>
-          Added {fmtUnix(entry.start_time)}{atHours(entry.start_printtime_hours)}
+          Added {fmtUnix(entry.startTime)}{atHours(entry.startPrinttimeHours)}
         </div>
         {done && (
           <div data-testid="maintenance-done-when" style={monoText(11, c.textFaint, { marginTop: 2 })}>
-            Done {fmtUnix(entry.end_time)}{doneAtHours(entry)}
+            Done {fmtUnix(entry.endTime)}{doneAtHours(entry)}
           </div>
         )}
         {entry.note && <div style={uiText(12, c.textMuted, { marginTop: 3, whiteSpace: "pre-wrap" })}>{entry.note}</div>}
@@ -67,7 +67,7 @@ function MaintenanceRow({ entry, onDone, onEdit, onDelete }) {
             ))}
           </div>
         )}
-        {done && entry.perform_note && <div style={uiText(12, c.textFaint, { marginTop: 3 })}>“{entry.perform_note}”</div>}
+        {done && entry.performNote && <div style={uiText(12, c.textFaint, { marginTop: 3 })}>“{entry.performNote}”</div>}
       </div>
       <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
         {!done && (

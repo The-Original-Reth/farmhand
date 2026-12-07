@@ -32,10 +32,10 @@ export function ConnectionLine({ testId, dot, line, reachable, url }) {
 }
 
 // "Farmhand has 12 prints on record: 9 completed, 1 cancelled, 2 failed." (nothing while there are none).
-// archive: the print-stats answer's { jobs, by_status }. failedLabel: what the rest are called.
+// archive: the print-stats answer's { jobs, byStatus }. failedLabel: what the rest are called.
 export function ArchiveSummary({ archive, failedLabel }) {
   if (!(archive?.jobs > 0)) return null;
-  const { by_status: by } = archive;
+  const { byStatus: by } = archive;
   const failed = archive.jobs - (by.completed || 0) - (by.in_progress || 0) - (by.cancelled || 0);
   return (
     <div>

@@ -16,11 +16,11 @@ import { frameCounter, useMeasuredVideo } from "./liveInfo.js";
 // (its frames can't be counted from an <img>).
 export function CameraPicture({ cam, label, style, onState, onMeasure = () => {} }) {
   const s = cam.service;
-  if (s === "farmhand-go2rtc" && cam.stream_url) return <StreamedVideo cam={cam} style={style} onState={onState} onMeasure={onMeasure} />;
-  if (s === "webrtc-go2rtc" && cam.stream_url) return <WebrtcVideo cam={cam} connect={go2rtc} style={style} onState={onState} onMeasure={onMeasure} />;
-  if (s === "webrtc-camerastreamer" && cam.stream_url) return <WebrtcVideo cam={cam} connect={cameraStreamer} style={style} onState={onState} onMeasure={onMeasure} />;
-  if (s === "iframe" && cam.stream_url) return <iframe src={cam.stream_url} title={label} style={{ ...style, pointerEvents: "none" }} onLoad={() => onState("showing")} />;
-  if (cam.mjpeg) return <img src={cam.stream_url} alt={label} draggable={false} style={style} onLoad={(e) => (onState("showing"), onMeasure({ width: e.currentTarget.naturalWidth || null, height: e.currentTarget.naturalHeight, fps: null }))} onError={() => onState("failed")} />;
+  if (s === "farmhand-go2rtc" && cam.streamUrl) return <StreamedVideo cam={cam} style={style} onState={onState} onMeasure={onMeasure} />;
+  if (s === "webrtc-go2rtc" && cam.streamUrl) return <WebrtcVideo cam={cam} connect={go2rtc} style={style} onState={onState} onMeasure={onMeasure} />;
+  if (s === "webrtc-camerastreamer" && cam.streamUrl) return <WebrtcVideo cam={cam} connect={cameraStreamer} style={style} onState={onState} onMeasure={onMeasure} />;
+  if (s === "iframe" && cam.streamUrl) return <iframe src={cam.streamUrl} title={label} style={{ ...style, pointerEvents: "none" }} onLoad={() => onState("showing")} />;
+  if (cam.mjpeg) return <img src={cam.streamUrl} alt={label} draggable={false} style={style} onLoad={(e) => (onState("showing"), onMeasure({ width: e.currentTarget.naturalWidth || null, height: e.currentTarget.naturalHeight, fps: null }))} onError={() => onState("failed")} />;
   return <Snapshots cam={cam} label={label} style={style} onState={onState} onMeasure={onMeasure} />;
 }
 
@@ -28,13 +28,13 @@ export function CameraPicture({ cam, label, style, onState, onMeasure = () => {}
 // page is in view. It replaces the last picture only once loaded, so the picture never blanks in between.
 function Snapshots({ cam, label, style, onState, onMeasure }) {
   const [src, setSrc] = useState(null);
-  const url = cam.snapshot_url;
+  const url = cam.snapshotUrl;
 
   useEffect(() => {
     if (!url) return onState("failed");
     let live = true;
     let timer;
-    const gap = 1000 / Math.max(1, cam.target_fps || 15);
+    const gap = 1000 / Math.max(1, cam.targetFps || 15);
     const counted = frameCounter();
     let size = null;
     const measure = setInterval(() => !document.hidden && size && onMeasure({ ...size, fps: counted.rate() }), 2000);
@@ -66,7 +66,7 @@ function Snapshots({ cam, label, style, onState, onMeasure }) {
       clearTimeout(timer);
       clearInterval(measure);
     };
-  }, [url, cam.target_fps]);
+  }, [url, cam.targetFps]);
 
   return src ? <img src={src} alt={label} draggable={false} style={style} /> : null;
 }
@@ -102,7 +102,7 @@ function WebrtcVideo({ cam, connect, style, onState, onMeasure }) {
         else if (pc.connectionState === "disconnected") down = setTimeout(fail, 10000);
       };
       // camera-streamer's set-up goes through Farmhand's API when it gives one; the video still comes from the printer
-      const hangUp = connect(pc, cam.signal_url ? `${API_BASE}${cam.signal_url}` : cam.stream_url, fail);
+      const hangUp = connect(pc, cam.signalUrl ? `${API_BASE}${cam.signalUrl}` : cam.streamUrl, fail);
       stop = () => {
         clearTimeout(down);
         hangUp?.();
@@ -115,7 +115,7 @@ function WebrtcVideo({ cam, connect, style, onState, onMeasure }) {
       clearTimeout(retry);
       stop();
     };
-  }, [cam.stream_url]);
+  }, [cam.streamUrl]);
 
   useMeasuredVideo(video, onMeasure);
 
@@ -272,7 +272,7 @@ function MseVideo({ cam, style, onState, onMeasure }) {
       };
       ms.addEventListener("sourceopen", () => {
         if (!live || over) return;
-        ws = socketTo(cam.stream_url);
+        ws = socketTo(cam.streamUrl);
         ws.onopen = () => {
           const ok = CODECS.filter((c) => MS.isTypeSupported(`video/mp4; codecs="${c}"`));
           ws.send(JSON.stringify({ type: "mse", value: ok.join(",") }));
@@ -328,7 +328,7 @@ function MseVideo({ cam, style, onState, onMeasure }) {
       clearTimeout(retry);
       stop();
     };
-  }, [cam.stream_url]);
+  }, [cam.streamUrl]);
 
   useMeasuredVideo(video, onMeasure);
 

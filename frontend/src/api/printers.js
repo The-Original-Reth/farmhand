@@ -35,13 +35,31 @@ export const normalizePrinter = (p) => ({
   // original, whose printer settings it was copied with (null for one that isn't a copy, or got none)
   subPrinters: (p.sub_printers || []).map((s) => ({ ...s, settingsCopiedFrom: s.settings_copied_from || null })),
   defaultSubPrinterId: p.default_sub_printer_id ?? null, // the one its uploads start on (null: Farmhand guesses)
-  // The 1500-hour service reminder Farmhand keeps: { state: waiting | off | ok | due, enabled, interval_hours,
-  // hours_since, started_at, last_done: { done_at, hours, note } | null }
-  service: p.service || {
-    state: "waiting", enabled: true, interval_hours: 1500, hours_since: null, started_at: null, last_done: null,
-    notes: "", notes_revision: 0, notes_updated_at: null,
-  },
+  service: normalizeService(p.service),
 });
+
+// The 1500-hour service reminder Farmhand keeps: { state: waiting | off | ok | due, enabled, intervalHours, hoursSince,
+// startedAt, lastDone: { doneAt, printtime (s), hours (since the service before), note } | null, notes, notesRevision,
+// notesUpdatedAt }
+const normalizeService = (s) =>
+  s
+    ? {
+        state: s.state,
+        enabled: s.enabled,
+        intervalHours: s.interval_hours,
+        hoursSince: s.hours_since ?? null,
+        startedAt: s.started_at ?? null,
+        lastDone: s.last_done
+          ? { doneAt: s.last_done.done_at, printtime: s.last_done.printtime, hours: s.last_done.hours, note: s.last_done.note ?? null }
+          : null,
+        notes: s.notes ?? "",
+        notesRevision: s.notes_revision ?? 0,
+        notesUpdatedAt: s.notes_updated_at ?? null,
+      }
+    : {
+        state: "waiting", enabled: true, intervalHours: 1500, hoursSince: null, startedAt: null, lastDone: null,
+        notes: "", notesRevision: 0, notesUpdatedAt: null,
+      };
 
 // A preview's address ends in ?r=<its revision> (when it was drawn; a 3MF version's never changes), so the address
 // changes whenever the picture does and the browser can keep each one for good instead of asking again every time.
@@ -179,11 +197,76 @@ export const saveSubPrinterParts = (printerId, subPrinterId, parts, removes) =>
 // ---- a PrusaLink printer (Prusa Core One...): live status and sending it a print. Its history, statistics, service
 // and maintenance use the same calls as a Moonraker printer's (below); its maintenance is kept in Farmhand. ----
 
-// { reachable, error, error_kind, state, printer_type, firmware, temps: { temp_nozzle, target_nozzle, temp_bed,
-//   target_bed }, job: { id, state, file, progress, time_printing, time_remaining } | null, last_sync_at, totals,
-//   status_from: { id, name, link } | null (a plugin reporting its status in place of its PrusaLink) }
+// A printer's lifetime totals: { totalJobs, totalTime, totalPrintTime, totalFilamentUsed (null for a PrusaLink printer
+// without a filament counter), longestJob, longestPrint, filamentCounter } | null
+const normalizeTotals = (t) =>
+  t
+    ? {
+        totalJobs: t.total_jobs,
+        totalTime: t.total_time,
+        totalPrintTime: t.total_print_time,
+        totalFilamentUsed: t.total_filament_used,
+        longestJob: t.longest_job,
+        longestPrint: t.longest_print,
+        filamentCounter: !!t.filament_counter,
+      }
+    : null;
+
+// When Farmhand last heard from the printer, what went wrong if that failed, and its lifetime totals (normalizeTotals)
+const normalizeSyncState = (r) => ({
+  lastSyncAt: r.last_sync_at ?? null,
+  lastSyncError: r.last_sync_error ?? null,
+  totals: normalizeTotals(r.totals),
+});
+
+const normalizePrusaLinkStatus = (r) => ({
+  prusalinkUrl: r.prusalink_url,
+  hasPassword: r.has_password,
+  statusFrom: r.status_from ?? null,
+  reachable: r.reachable,
+  error: r.error,
+  errorKind: r.error_kind,
+  state: r.state,
+  printerType: r.printer_type,
+  firmware: r.firmware,
+  temps: r.temps
+    ? { tempNozzle: r.temps.temp_nozzle, targetNozzle: r.temps.target_nozzle, tempBed: r.temps.temp_bed, targetBed: r.temps.target_bed }
+    : null,
+  job: r.job
+    ? {
+        id: r.job.id,
+        state: r.job.state,
+        file: r.job.file,
+        progress: r.job.progress,
+        timePrinting: r.job.time_printing,
+        timeRemaining: r.job.time_remaining,
+      }
+    : null,
+  extras: r.extras
+    ? {
+        material: r.extras.material,
+        nozzleDiameter: r.extras.nozzle_diameter,
+        nozzleHardened: r.extras.nozzle_hardened,
+        nozzleHighFlow: r.extras.nozzle_high_flow,
+        tempChamber: r.extras.temp_chamber,
+        targetChamber: r.extras.target_chamber,
+        printFanRpm: r.extras.print_fan_rpm,
+        heatbreakFanRpm: r.extras.heatbreak_fan_rpm,
+        speed: r.extras.speed,
+        flow: r.extras.flow,
+        odometerE: r.extras.odometer_e,
+        dialog: r.extras.dialog ?? null, // { code, title, text }
+      }
+    : null,
+  ...normalizeSyncState(r),
+});
+
+// { reachable, error, errorKind, state, printerType, firmware, temps: { tempNozzle, targetNozzle, tempBed, targetBed },
+//   job: { id, state, file, progress, timePrinting, timeRemaining } | null, extras (from a plugin like Prusa Connect:
+//   material, nozzle, chamber, fans, speed, flow, dialog) | null, statusFrom: { id, name, link } | null (a plugin
+//   reporting its status in place of its PrusaLink), lastSyncAt, lastSyncError, totals }
 // Asking also brings Farmhand's record of its prints up to date.
-export const getPrusaLinkStatus = (printerId) => request(`/printers/${printerId}/prusalink`);
+export const getPrusaLinkStatus = async (printerId) => normalizePrusaLinkStatus(await request(`/printers/${printerId}/prusalink`));
 
 // The plugins a Prusa printer can take its status from instead of its PrusaLink ([{ id, name }]: installed, switched
 // on and granted printers:report, like the Prusa Connect plugin)
@@ -198,47 +281,147 @@ export const sendPrint = (printerId, file, transfer) => request(`/printers/${pri
 // ---- a printer's Moonraker: connection, print history (Farmhand's copy), statistics, maintenance ----
 // A printer that can't be reached answers 502 with { detail, kind } (no_address | unreachable | unauthorized | ...).
 
-// { reachable, klippy_state, moonraker_version, error, error_kind, print: { state: printing | paused, file, progress
-//   (0-100), print_duration, time_remaining, extruder, heater_bed } | null, last_sync_at, totals, ... }
-export const getMoonrakerStatus = (printerId) => request(`/printers/${printerId}/moonraker`);
+const normalizeMoonrakerStatus = (r) => ({
+  moonrakerUrl: r.moonraker_url,
+  mainsailUrl: r.mainsail_url,
+  webUi: r.web_ui,
+  hasApiKey: r.has_api_key,
+  reachable: r.reachable,
+  klippyState: r.klippy_state,
+  moonrakerVersion: r.moonraker_version,
+  error: r.error,
+  errorKind: r.error_kind,
+  print: r.print
+    ? {
+        state: r.print.state,
+        file: r.print.file,
+        progress: r.print.progress,
+        printDuration: r.print.print_duration,
+        timeRemaining: r.print.time_remaining,
+        extruder: r.print.extruder, // { temperature, target }
+        heaterBed: r.print.heater_bed,
+      }
+    : null,
+  ...normalizeSyncState(r),
+});
+
+// { reachable, klippyState, moonrakerVersion, error, errorKind, print: { state: printing | paused, file, progress
+//   (0-100), printDuration, timeRemaining, extruder, heaterBed } | null, lastSyncAt, lastSyncError, totals, ... }
+export const getMoonrakerStatus = async (printerId) => normalizeMoonrakerStatus(await request(`/printers/${printerId}/moonraker`));
 
 export const syncPrinterHistory = (printerId) => post(`/printers/${printerId}/moonraker/sync`);
 
-export const getPrintStats = (printerId) => request(`/printers/${printerId}/print-stats`);
+// { lastSyncAt, lastSyncError, totals, archive: Farmhand's own record of its prints, { jobs, byStatus: { completed,
+//   cancelled, in_progress, ... }, printTime, filamentUsed } | null }
+export const getPrintStats = async (printerId) => {
+  const r = await request(`/printers/${printerId}/print-stats`);
+  const a = r.archive;
+  return {
+    ...normalizeSyncState(r),
+    archive: a ? { jobs: a.jobs, byStatus: a.by_status || {}, printTime: a.print_time, filamentUsed: a.filament_used } : null,
+  };
+};
 
-// A printer's cameras as set up in Mainsail, for the Monitor page: { webcams: [{ name, service, mjpeg, stream_url,
-// snapshot_url, flip_horizontal, flip_vertical, rotation, aspect_ratio }], error }. Never fails: error says why there are none.
-// ...and board: the computer a Klipper printer runs on, { name: "Pi 4" | "CM4" | ..., model, memory_gb }, or null
-export const getWebcams = (printerId) => request(`/printers/${printerId}/webcams`);
+// A printer's cameras as set up in Mainsail, for the Monitor page: { webcams: [normalizeWebcam], error }. Never fails:
+// error says why there are none. ...and board: the computer a Klipper printer runs on, { name: "Pi 4" | "CM4" | ...,
+// model, memoryGb }, or null
+export const getWebcams = async (printerId) => {
+  const r = await request(`/printers/${printerId}/webcams`);
+  const board = r.board ? { name: r.board.name, model: r.board.model, memoryGb: r.board.memory_gb } : null;
+  return { webcams: (r.webcams || []).map(normalizeWebcam), error: r.error ?? null, board };
+};
+
+// One camera of getWebcams: { name, service, mjpeg, streamUrl, snapshotUrl, signalUrl (a camera-streamer WebRTC one,
+// set up through Farmhand's API), flipHorizontal, flipVertical, rotation, aspectRatio, targetFps, found ("go2rtc" when
+// found on the printer, not set in Mainsail) }. Also for cameras this browser remembered in the API's own shape.
+export const normalizeWebcam = (w) => ({
+  name: w.name,
+  service: w.service,
+  mjpeg: w.mjpeg,
+  streamUrl: w.stream_url ?? null,
+  snapshotUrl: w.snapshot_url ?? null,
+  signalUrl: w.signal_url ?? null,
+  flipHorizontal: !!w.flip_horizontal,
+  flipVertical: !!w.flip_vertical,
+  rotation: w.rotation,
+  aspectRatio: w.aspect_ratio,
+  targetFps: w.target_fps,
+  found: w.found ?? null,
+});
 
 // How far along the print running now is: { state: "printing" | "paused" | null, progress: 0-100 | null, file, error }
 export const getPrintProgress = (printerId) => request(`/printers/${printerId}/progress`);
 
-// { meter: { sensor, energy_kwh, taken_at, first_reading_at } | null, print_total_kwh, print_jobs_kwh,
-//   months: [{ key: "2026-10", prints, print_count, whole, partial }] } — totalled by the server in this browser's
-//   time zone (a year is its months added up)
-export const getEnergy = (printerId) =>
-  request(`/printers/${printerId}/energy${tzQuery}`);
+// { meter: { sensor, energyKwh, takenAt, firstReadingAt } | null (the power meter's latest reading: the whole printer,
+//   idle included), printTotalKwh (the printer's own sum over all prints, as of the last sync) | null, printJobsKwh
+//   (what the prints Farmhand has on record add up to), months: [{ key: "2026-10", prints, printCount, whole,
+//   partial }] } — totalled by the server in this browser's time zone, newest first (a year is its months added up)
+export const getEnergy = async (printerId) => {
+  const r = await request(`/printers/${printerId}/energy${tzQuery}`);
+  const m = r.meter;
+  return {
+    meter: m ? { sensor: m.sensor, energyKwh: m.energy_kwh, takenAt: m.taken_at, firstReadingAt: m.first_reading_at } : null,
+    printTotalKwh: r.print_total_kwh ?? null,
+    printJobsKwh: r.print_jobs_kwh ?? null,
+    months: (r.months || []).map((x) => ({ key: x.key, prints: x.prints, printCount: x.print_count, whole: x.whole, partial: x.partial })),
+  };
+};
 
 // status: "" (all) | "completed" | "failed" | "cancelled" | "error" | ...; q: words that must all be in the file name.
-// Each job has filament_grams (the filament used in grams; null when no density or slicer estimate is known),
-// filament_cost (null when there's no price for it) and filament_cost_detail: { cost, grams, cost_per_kg,
-// density, diameter, source: "gcode" | "3mf", filename, bundle_id, version_id, version, estimated } | null;
-// filament_estimated: true when filament_used (and so its grams and costs) is the slicer's estimate, not measured by
-// the printer (a PrusaLink printer's print; always a boolean here, false from a server that doesn't say); energy_cost: its
-// energy_kwh at the Power page's price per kWh (null without either); total_cost: filament_cost + energy_cost (the
-// filament cost alone without an energy cost; null or 0 when the filament cost is). The answer also has
-// energy_price_per_kwh.
+// { total, energyPricePerKwh, jobs }. Each job (normalizePrintJob) has filamentGrams (the filament used in grams; null
+// when no density or slicer estimate is known), filamentCost (null when there's no price for it) and costDetail;
+// filamentEstimated: true when filamentUsed (and so its grams and costs) is the slicer's estimate, not measured by the
+// printer (a PrusaLink printer's print); energyCost: its energyKwh at the Power page's price per kWh (null without
+// either); totalCost: filamentCost + energyCost (the filament cost alone without an energy cost; null or 0 when the
+// filament cost is).
 export const getPrintJobs = (printerId, { limit = 25, offset = 0, status = "", q = "" } = {}) => {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (status) params.set("status", status);
   if (q.trim()) params.set("q", q.trim());
   if (timeZone) params.set("tz", timeZone); // which month a print's energy is priced in
   return request(`/printers/${printerId}/print-jobs?${params}`).then((r) => ({
-    ...r,
-    jobs: (r.jobs || []).map((j) => ({ ...j, filament_estimated: !!j.filament_estimated })),
+    total: r.total,
+    energyPricePerKwh: r.energy_price_per_kwh ?? null,
+    jobs: (r.jobs || []).map(normalizePrintJob),
   }));
 };
+
+// One print in the history, in the shapes the page uses (see getPrintJobs above for what each figure is). costDetail:
+// how its filament cost was worked out ({ cost, grams, costPerKg, density, diameter, source: "gcode" | "3mf", filename,
+// bundleId, versionId, version, estimated }), or null
+const normalizePrintJob = (j) => ({
+  id: j.id,
+  jobId: j.job_id,
+  filename: j.filename,
+  status: j.status,
+  startTime: j.start_time,
+  endTime: j.end_time,
+  printDuration: j.print_duration,
+  totalDuration: j.total_duration,
+  filamentUsed: j.filament_used,
+  filamentGrams: j.filament_grams ?? null,
+  filamentCost: j.filament_cost ?? null,
+  costDetail: j.filament_cost_detail
+    ? {
+        cost: j.filament_cost_detail.cost, grams: j.filament_cost_detail.grams, costPerKg: j.filament_cost_detail.cost_per_kg,
+        density: j.filament_cost_detail.density, diameter: j.filament_cost_detail.diameter, source: j.filament_cost_detail.source,
+        filename: j.filament_cost_detail.filename, bundleId: j.filament_cost_detail.bundle_id,
+        versionId: j.filament_cost_detail.version_id, version: j.filament_cost_detail.version,
+        estimated: !!j.filament_cost_detail.estimated,
+      }
+    : null,
+  filamentEstimated: !!j.filament_estimated, // always a boolean, false from a server that doesn't say
+  slicer: j.slicer ?? null,
+  estimatedTime: j.estimated_time ?? null,
+  layerHeight: j.layer_height ?? null,
+  filamentType: j.filament_type ?? null,
+  energyKwh: j.energy_kwh ?? null,
+  avgPowerW: j.avg_power_w ?? null,
+  maxPowerW: j.max_power_w ?? null,
+  energyPrice: j.energy_price ?? null,
+  energyCost: j.energy_cost ?? null,
+  totalCost: j.total_cost ?? null,
+});
 
 // The 1500-hour service lives in Farmhand. Both resolve to the printer as it now stands.
 export const serviceDone = (printerId, { note }) => request(`/printers/${printerId}/service/done`, jsonBody("POST", { note }));
@@ -255,60 +438,155 @@ export const saveServiceNotes = async ({ printerId, notes, baseRevision }) => {
 // Maintenance lives in the printer's Moonraker, in Mainsail's own format: Mainsail shows the same list. A PrusaLink
 // printer's is kept in Farmhand, in the same format (no filament reminders: it doesn't report filament use).
 // reminder: { type: null | "one-time" | "repeat", filament / printtime / date: { bool, value } } in metres / hours / days
-export const getMaintenance = (printerId) => request(`/printers/${printerId}/maintenance`);
+// (Mainsail's own format, sent back as it is). Each call resolves to the list: { entries: [{ id, name, note,
+// performNote, startTime, endTime (unix seconds), startPrinttimeHours, endPrinttimeHours (the printer's total print hours
+// then; null when not known), lastEntry, reminder, state: due | ok | no_reminder | done, checks: [{ kind, used, limit,
+// unit, due }] }], totals (as getPrintStats') }, and id (one just added) or nextId (a repeating one's next round)
+const normalizeMaintenance = (r) => ({
+  id: r.id,
+  nextId: r.next_id,
+  entries: (r.entries || []).map((e) => ({
+    id: e.id,
+    name: e.name,
+    note: e.note,
+    performNote: e.perform_note ?? null,
+    startTime: e.start_time ?? null,
+    endTime: e.end_time ?? null,
+    startPrinttimeHours: e.start_printtime_hours ?? null,
+    endPrinttimeHours: e.end_printtime_hours ?? null,
+    lastEntry: e.last_entry ?? null,
+    reminder: e.reminder,
+    state: e.state,
+    checks: e.checks || [],
+  })),
+  totals: normalizeTotals(r.totals),
+});
 
-export const addMaintenance = (printerId, { name, note, reminder }) =>
-  request(`/printers/${printerId}/maintenance`, jsonBody("POST", { name, note, reminder }));
+export const getMaintenance = async (printerId) => normalizeMaintenance(await request(`/printers/${printerId}/maintenance`));
 
-export const updateMaintenance = (printerId, entryId, { name, note, reminder }) =>
-  request(`/printers/${printerId}/maintenance/${encodeURIComponent(entryId)}`, jsonBody("PUT", { name, note, reminder }));
+export const addMaintenance = async (printerId, { name, note, reminder }) =>
+  normalizeMaintenance(await request(`/printers/${printerId}/maintenance`, jsonBody("POST", { name, note, reminder })));
 
-export const performMaintenance = (printerId, entryId, { note }) =>
-  request(`/printers/${printerId}/maintenance/${encodeURIComponent(entryId)}/done`, jsonBody("POST", { note }));
+export const updateMaintenance = async (printerId, entryId, { name, note, reminder }) =>
+  normalizeMaintenance(
+    await request(`/printers/${printerId}/maintenance/${encodeURIComponent(entryId)}`, jsonBody("PUT", { name, note, reminder })),
+  );
 
-export const deleteMaintenance = (printerId, entryId) => del(`/printers/${printerId}/maintenance/${encodeURIComponent(entryId)}`);
+export const performMaintenance = async (printerId, entryId, { note }) =>
+  normalizeMaintenance(await request(`/printers/${printerId}/maintenance/${encodeURIComponent(entryId)}/done`, jsonBody("POST", { note })));
+
+export const deleteMaintenance = async (printerId, entryId) =>
+  normalizeMaintenance(await del(`/printers/${printerId}/maintenance/${encodeURIComponent(entryId)}`));
 
 // ---- notes about a printer (the same rules as a model's: a save names the revision it started from) ----
 export const savePrinterNotes = ({ printerId, notes, baseRevision }) =>
   request(`/printers/${printerId}/notes`, notesBody(notes, baseRevision));
 
 // ---- a Klipper printer's config backups: its config folder and Moonraker database, kept on the NAS in the settings
-// folder (printer-backups/), the newest 10 per printer. { supported, keep, every_days, next_due_at, folder, backups:
-// [{ id, taken_at, trigger: manual | automatic | before_restore, file_count, total_bytes, skipped, previous_id,
-// changes: { added, changed, removed } | null }] } ----
+// folder (printer-backups/), the newest 10 per printer. { supported, keep, everyDays, nextDueAt, folder, ssh: { testedAt,
+// user, host } | null (the SSH login Farmhand last tested), backups: [{ id, takenAt, trigger: manual | automatic |
+// before_restore, folder, fileCount, totalBytes, skipped, hasDatabase, previousId, changes: { added, changed, removed }
+// | null }] } ----
 const backupsPath = (printerId) => `/printers/${printerId}/config-backups`;
 const pathQuery = (path) => `?path=${encodeURIComponent(path)}`;
 
-export const getConfigBackups = (printerId) => request(backupsPath(printerId));
+const normalizeBackup = (b) => ({
+  id: b.id,
+  takenAt: b.taken_at,
+  trigger: b.trigger,
+  folder: b.folder,
+  fileCount: b.file_count,
+  totalBytes: b.total_bytes,
+  skipped: b.skipped || [],
+  hasDatabase: !!b.has_database,
+  previousId: b.previous_id ?? null,
+  changes: b.changes ?? null,
+});
 
-export const takeConfigBackup = (printerId) => post(backupsPath(printerId));
+const normalizeBackupList = (r) => ({
+  supported: r.supported,
+  keep: r.keep,
+  everyDays: r.every_days,
+  nextDueAt: r.next_due_at ?? null,
+  folder: r.folder ?? null,
+  ssh: r.ssh ? { testedAt: r.ssh.tested_at, user: r.ssh.user, host: r.ssh.host } : null,
+  backups: (r.backups || []).map(normalizeBackup),
+});
 
-// One backup's files: [{ path, size, modified, database, change: added | changed | same | null }]
-export const getConfigBackup = (printerId, backupId) => request(`${backupsPath(printerId)}/${backupId}`);
+// What Restore would change, or did: { files: { putBack, overSsh, same, readOnly }, settings: [{ namespace, keys }],
+// leftAlone } (each undefined in an answer that has no plan)
+const normalizeRestorePlan = (r) => ({
+  files: r.files
+    ? { putBack: r.files.put_back, overSsh: r.files.over_ssh || [], same: r.files.same, readOnly: r.files.read_only }
+    : undefined,
+  settings: r.settings,
+  leftAlone: r.left_alone,
+});
+
+// What an action that changes the backups answers: the list (normalizeBackupList), plus id (the backup just taken) or
+// what a restore did: message, path (one file), fromBackupTakenAt, safetyBackupId (the backup of how things were),
+// restored, settingsWritten, failed: [{ path, error }], and its plan (normalizeRestorePlan)
+const normalizeBackupAction = (r) => ({
+  ...normalizeBackupList(r),
+  id: r.id,
+  message: r.message,
+  path: r.path,
+  fromBackupTakenAt: r.from_backup_taken_at,
+  safetyBackupId: r.safety_backup_id,
+  restored: r.restored,
+  settingsWritten: r.settings_written,
+  failed: r.failed,
+  ...normalizeRestorePlan(r),
+});
+
+export const getConfigBackups = async (printerId) => normalizeBackupList(await request(backupsPath(printerId)));
+
+export const takeConfigBackup = async (printerId) => normalizeBackupAction(await post(backupsPath(printerId)));
+
+// One backup (as in the list) and its files: [{ path, size, modified, database, change: added | changed | same | null }]
+export const getConfigBackup = async (printerId, backupId) => {
+  const r = await request(`${backupsPath(printerId)}/${backupId}`);
+  return { ...normalizeBackup(r), files: r.files || [] };
+};
 
 // { path, size, binary, text }
 export const getConfigBackupFile = (printerId, backupId, path) => request(`${backupsPath(printerId)}/${backupId}/file${pathQuery(path)}`);
 
-// { path, change, diff (unified), binary, previous_id, previous_taken_at }
-export const getConfigBackupDiff = (printerId, backupId, path) => request(`${backupsPath(printerId)}/${backupId}/diff${pathQuery(path)}`);
+// { path, change, diff (unified), binary, previousId, previousTakenAt }
+export const getConfigBackupDiff = async (printerId, backupId, path) => {
+  const r = await request(`${backupsPath(printerId)}/${backupId}/diff${pathQuery(path)}`);
+  return {
+    path: r.path,
+    change: r.change,
+    diff: r.diff,
+    binary: r.binary,
+    previousId: r.previous_id ?? null,
+    previousTakenAt: r.previous_taken_at ?? null,
+  };
+};
 
 export const configBackupZipUrl = (printerId, backupId) => `${API_BASE}${backupsPath(printerId)}/${backupId}/download`;
 
 export const configBackupFileUrl = (printerId, backupId, path) => `${API_BASE}${backupsPath(printerId)}/${backupId}/file/download${pathQuery(path)}`;
 
 // Puts one config file back on the printer (a backup of how things are is taken first): { message, ...the list }
-export const restoreConfigBackupFile = (printerId, backupId, path) =>
-  request(`${backupsPath(printerId)}/${backupId}/restore`, jsonBody("POST", { path }));
+export const restoreConfigBackupFile = async (printerId, backupId, path) =>
+  normalizeBackupAction(await request(`${backupsPath(printerId)}/${backupId}/restore`, jsonBody("POST", { path })));
 
-// What Restore would change, without changing anything: { files: { put_back, same, read_only }, settings: [{ namespace,
-// keys }], left_alone } (left_alone: config files on the printer that aren't in the backup; never deleted)
-export const getConfigBackupRestorePreview = (printerId, backupId) => request(`${backupsPath(printerId)}/${backupId}/restore-preview`);
+// What Restore would change, without changing anything: { backupId, takenAt, files: { putBack, overSsh, same, readOnly },
+// settings: [{ namespace, keys }], leftAlone } (leftAlone: config files on the printer that aren't in the backup; never
+// deleted)
+export const getConfigBackupRestorePreview = async (printerId, backupId) => {
+  const r = await request(`${backupsPath(printerId)}/${backupId}/restore-preview`);
+  return { backupId: r.backup_id, takenAt: r.taken_at, ...normalizeRestorePlan(r) };
+};
 
 // Restore: the whole backup back on the printer (config files and Moonraker settings that differ; a backup of how
-// things are is taken first): { message, restored, settings_written, failed: [{ path, error }], ...the list }
-export const restoreConfigBackup = (printerId, backupId) => post(`${backupsPath(printerId)}/${backupId}/restore-all`);
+// things are is taken first): { message, restored, settingsWritten, failed: [{ path, error }], ...the list }
+export const restoreConfigBackup = async (printerId, backupId) =>
+  normalizeBackupAction(await post(`${backupsPath(printerId)}/${backupId}/restore-all`));
 
-export const deleteConfigBackup = (printerId, backupId) => del(`${backupsPath(printerId)}/${backupId}`);
+export const deleteConfigBackup = async (printerId, backupId) => normalizeBackupList(await del(`${backupsPath(printerId)}/${backupId}`));
 
 // Choose where new backups go; resolves to { path, isDefault, defaultPath, status } ("backup" in the Farmhand folder
 // unless one is chosen). null goes back to the default; a folder that can't be used is refused with the reason.
@@ -322,8 +600,13 @@ export const setConfigBackupSchedule = (everyDays) => request("/printers/config-
 // Farmhand's own public key, the line to add to each printer's ~/.ssh/authorized_keys
 export const getSshKey = async () => (await request("/printers/config-backups/ssh-key")).public_key;
 
-// { ok, user, host, error, kind: no_key | unreachable | no_ssh | failed | null }
-export const testSsh = (printerId) => post(`/printers/${printerId}/ssh/test`);
+// { ok, user, host, error, kind: no_key | unreachable | no_ssh | failed | null, testedAt }
+export const testSsh = async (printerId) => {
+  const { tested_at: testedAt, ...rest } = await post(`/printers/${printerId}/ssh/test`);
+  return { ...rest, testedAt: testedAt ?? null };
+};
 
-// Moonraker's database back as it was in a backup (sent over SSH; Moonraker restores it and restarts itself)
-export const restoreConfigBackupDatabase = (printerId, backupId) => post(`/printers/${printerId}/config-backups/${backupId}/restore-database`);
+// Moonraker's database back as it was in a backup (sent over SSH; Moonraker restores it and restarts itself):
+// { message, ...the list }
+export const restoreConfigBackupDatabase = async (printerId, backupId) =>
+  normalizeBackupAction(await post(`/printers/${printerId}/config-backups/${backupId}/restore-database`));

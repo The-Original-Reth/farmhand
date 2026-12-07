@@ -23,9 +23,9 @@ const PRUSALINK_FREE = ["IDLE", "READY", "FINISHED", "STOPPED"]; // states a new
 
 // What Prusa Connect says of the nozzle: "0.4 mm", with "hardened" / "high flow" when it is
 const nozzleOf = (x) =>
-  x.nozzle_diameter ? [`${x.nozzle_diameter} mm`, x.nozzle_hardened && "hardened", x.nozzle_high_flow && "high flow"].filter(Boolean).join(", ") : "—";
+  x.nozzleDiameter ? [`${x.nozzleDiameter} mm`, x.nozzleHardened && "hardened", x.nozzleHighFlow && "high flow"].filter(Boolean).join(", ") : "—";
 const fansOf = (x) =>
-  x.print_fan_rpm == null && x.heatbreak_fan_rpm == null ? "—" : `${Math.round(x.print_fan_rpm ?? 0)} / ${Math.round(x.heatbreak_fan_rpm ?? 0)}`;
+  x.printFanRpm == null && x.heatbreakFanRpm == null ? "—" : `${Math.round(x.printFanRpm ?? 0)} / ${Math.round(x.heatbreakFanRpm ?? 0)}`;
 
 // The printer's PrusaLink as the printer page sees it: its live status, looked at every few seconds while the page is
 // open. Each look also brings Farmhand's record of its prints up to date (PrusaLink keeps no history of its own).
@@ -49,7 +49,7 @@ export function usePrusaLink(printerId, key, onChanged) {
     if (current.current !== key) return;
     setStatus(s);
     const job = JSON.stringify([s.job?.id ?? null, s.job?.state ?? null]);
-    const history = JSON.stringify([job, Math.floor((s.job?.progress ?? 0) / 5), s.totals?.total_jobs ?? null]);
+    const history = JSON.stringify([job, Math.floor((s.job?.progress ?? 0) / 5), s.totals?.totalJobs ?? null]);
     if (history !== marks.current.history) {
       marks.current.history = history;
       getPrintStats(id).then((st) => current.current === key && setStats(st)).catch(() => {});
@@ -93,7 +93,7 @@ export function PrusaLinkCard({ printer, pl, summary, onPrinterChanged, open = t
   const archive = stats?.archive;
   const job = status?.job;
   const free = !!status?.reachable && PRUSALINK_FREE.includes(status.state);
-  const reporter = status?.status_from; // { id, name, link } when a plugin reports its status
+  const reporter = status?.statusFrom; // { id, name, link } when a plugin reports its status
   const extras = status?.reachable ? status.extras : null; // beyond PrusaLink, from Prusa Connect: material, nozzle...
 
   let dot = c.textFaint;
@@ -101,7 +101,7 @@ export function PrusaLinkCard({ printer, pl, summary, onPrinterChanged, open = t
   if (status) {
     if (status.reachable) {
       dot = status.state === "ERROR" || status.state === "ATTENTION" ? c.danger : status.state === "PRINTING" ? c.teal : c.green;
-      const what = [status.printer_type === "COREONE" ? "Core One" : status.printer_type, status.firmware && `firmware ${status.firmware}`].filter(Boolean).join(" · ");
+      const what = [status.printerType === "COREONE" ? "Core One" : status.printerType, status.firmware && `firmware ${status.firmware}`].filter(Boolean).join(" · ");
       line = `${PRUSALINK_STATES[status.state] || status.state || "Connected"}${what ? ` · ${what}` : ""}`;
     } else {
       dot = c.danger;
@@ -154,8 +154,8 @@ export function PrusaLinkCard({ printer, pl, summary, onPrinterChanged, open = t
             testId="prusalink-job"
             file={job.file}
             progress={job.progress}
-            printed={job.time_printing}
-            left={job.state === "PRINTING" ? job.time_remaining : null}
+            printed={job.timePrinting}
+            left={job.state === "PRINTING" ? job.timeRemaining : null}
             paused={job.state === "PAUSED"}
             note={job.state && job.state !== "PRINTING" ? (PRUSALINK_STATES[job.state] || job.state).toLowerCase() : null}
           />
@@ -170,22 +170,22 @@ export function PrusaLinkCard({ printer, pl, summary, onPrinterChanged, open = t
         )}
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 8, marginTop: 12 }}>
-          <StatTile label="Nozzle" value={fmtTemp(status?.temps?.temp_nozzle, status?.temps?.target_nozzle)} hint="Now / target" />
-          <StatTile label="Bed" value={fmtTemp(status?.temps?.temp_bed, status?.temps?.target_bed)} hint="Now / target" />
+          <StatTile label="Nozzle" value={fmtTemp(status?.temps?.tempNozzle, status?.temps?.targetNozzle)} hint="Now / target" />
+          <StatTile label="Bed" value={fmtTemp(status?.temps?.tempBed, status?.temps?.targetBed)} hint="Now / target" />
           {extras && (
             <>
-              <StatTile label="Chamber" value={fmtTemp(extras.temp_chamber, extras.target_chamber)} hint="Now / target" />
+              <StatTile label="Chamber" value={fmtTemp(extras.tempChamber, extras.targetChamber)} hint="Now / target" />
               <StatTile label="Material" value={extras.material || "—"} hint="The filament loaded, as the printer names it" />
               <StatTile label="Nozzle size" value={nozzleOf(extras)} hint="The nozzle the printer says it has" />
               <StatTile label="Speed / flow" value={extras.speed == null && extras.flow == null ? "—" : `${extras.speed ?? "—"}% / ${extras.flow ?? "—"}%`} />
               <StatTile label="Fans" value={fansOf(extras)} hint="Print fan / hotend (heatbreak) fan, in RPM" />
             </>
           )}
-          <StatTile label="Prints" value={totals ? totals.total_jobs.toLocaleString() : "—"} hint="Prints Farmhand has recorded" />
-          <StatTile label="Print time" value={totals ? fmtDuration(totals.total_print_time) : "—"} hint="Time spent printing, as Farmhand has recorded it" />
-          <StatTile label="Longest print" value={totals ? fmtDuration(totals.longest_print) : "—"} />
-          {totals?.filament_counter && (
-            <StatTile label="Filament used" value={fmtMetres(totals.total_filament_used)} hint="The printer's own counter of filament fed, ever, through Prusa Connect" />
+          <StatTile label="Prints" value={totals ? totals.totalJobs.toLocaleString() : "—"} hint="Prints Farmhand has recorded" />
+          <StatTile label="Print time" value={totals ? fmtDuration(totals.totalPrintTime) : "—"} hint="Time spent printing, as Farmhand has recorded it" />
+          <StatTile label="Longest print" value={totals ? fmtDuration(totals.longestPrint) : "—"} />
+          {totals?.filamentCounter && (
+            <StatTile label="Filament used" value={fmtMetres(totals.totalFilamentUsed)} hint="The printer's own counter of filament fed, ever, through Prusa Connect" />
           )}
         </div>
 

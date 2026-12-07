@@ -18,29 +18,29 @@ const HISTORY_PAGE = 25;
 
 // The hover hint on a print's filament cost: how it was worked out, or why there's none
 const costHint = (j) => {
-  const d = j.filament_cost_detail;
+  const d = j.costDetail;
   if (!d) {
-    return j.filament_used > 0
+    return j.filamentUsed > 0
       ? "No filament price yet: the G-code hasn't been read from the printer (or has none), and no 3MF on this printer has this file's name"
       : "No filament used";
   }
   const n = (v, digits) => v.toLocaleString(undefined, { maximumFractionDigits: digits });
   const from = d.source === "gcode" ? "the price in the printed G-code" : d.filename;
-  const how = `${n(d.grams, 1)} g at $${fmtMoney(d.cost_per_kg)} per kg (${n(d.diameter, 2)} mm, ${n(d.density, 3)} g/cm³), from ${from}`;
-  return j.filament_estimated ? `${ESTIMATED_HINT}. ${how}` : how;
+  const how = `${n(d.grams, 1)} g at $${fmtMoney(d.costPerKg)} per kg (${n(d.diameter, 2)} mm, ${n(d.density, 3)} g/cm³), from ${from}`;
+  return j.filamentEstimated ? `${ESTIMATED_HINT}. ${how}` : how;
 };
 
 // The hover hint on a print's filament
 const filamentHint = (j) => {
-  const known = j.filament_grams != null ? `${fmtMetres(j.filament_used)} of filament` : "Grams aren't known for this print: no filament density or slicer estimate";
-  return j.filament_estimated ? `${ESTIMATED_HINT}. ${known}` : known;
+  const known = j.filamentGrams != null ? `${fmtMetres(j.filamentUsed)} of filament` : "Grams aren't known for this print: no filament density or slicer estimate";
+  return j.filamentEstimated ? `${ESTIMATED_HINT}. ${known}` : known;
 };
 
 // The hover hint on a print's total cost
 const totalHint = (j) => {
-  if (j.total_cost == null) return "No filament cost for this print";
-  const parts = j.energy_cost == null ? "Filament cost only (no energy cost)" : `$${fmtMoney(j.filament_cost)} filament + $${fmtMoney(j.energy_cost)} energy`;
-  return j.filament_estimated ? `${parts}. The filament cost is estimated from the slicer` : parts;
+  if (j.totalCost == null) return "No filament cost for this print";
+  const parts = j.energyCost == null ? "Filament cost only (no energy cost)" : `$${fmtMoney(j.filamentCost)} filament + $${fmtMoney(j.energyCost)} energy`;
+  return j.filamentEstimated ? `${parts}. The filament cost is estimated from the slicer` : parts;
 };
 
 // open / onToggle: whether the list is folded away (only its heading and count show then)
@@ -62,7 +62,7 @@ export function PrintHistory({ printer, syncTick, open = true, onToggle }) {
       if (mine !== ask.current) return;
       setJobs((prev) => (offset ? [...prev, ...r.jobs] : r.jobs));
       setTotal(r.total);
-      setKwhPrice(r.energy_price_per_kwh ?? null);
+      setKwhPrice(r.energyPricePerKwh);
       setError(null);
     } catch (e) {
       if (mine === ask.current) setError(errorText(e));
@@ -130,44 +130,44 @@ export function PrintHistory({ printer, syncTick, open = true, onToggle }) {
             data-status={j.status}
             style={{ display: "grid", gridTemplateColumns: cols, gap: 10, alignItems: "center", padding: "7px 14px", borderTop: i ? `1px solid ${c.border}` : "none" }}
           >
-            <div style={monoText(12, c.textMuted)}>{fmtWhen(j.start_time)}</div>
+            <div style={monoText(12, c.textMuted)}>{fmtWhen(j.startTime)}</div>
             <div style={monoText(12, c.textPrimary, { overflowWrap: "anywhere" })} title={j.filename}>
               {j.filename}
             </div>
             <div>
               <Badge tone={JOB_STATUS_TONE[j.status] || "danger"}>{j.status.replace(/_/g, " ")}</Badge>
             </div>
-            <div style={monoText(12, c.textMuted)}>{fmtDuration(j.print_duration)}</div>
+            <div style={monoText(12, c.textMuted)}>{fmtDuration(j.printDuration)}</div>
             <div
               data-testid="print-job-filament"
               style={monoText(12, c.textMuted)}
-              data-estimated={j.filament_estimated || undefined}
+              data-estimated={j.filamentEstimated || undefined}
               title={filamentHint(j)}
             >
-              <MaybeEstimated estimated={j.filament_estimated}>{j.filament_grams != null ? fmtGrams(j.filament_grams) : fmtMetres(j.filament_used)}</MaybeEstimated>
+              <MaybeEstimated estimated={j.filamentEstimated}>{j.filamentGrams != null ? fmtGrams(j.filamentGrams) : fmtMetres(j.filamentUsed)}</MaybeEstimated>
             </div>
-            <div data-testid="print-job-cost" style={monoText(12, j.filament_cost == null ? c.textFaint : c.textMuted)} title={costHint(j)}>
-              <MaybeEstimated estimated={j.filament_estimated}>{fmtCost(j.filament_cost)}</MaybeEstimated>
+            <div data-testid="print-job-cost" style={monoText(12, j.filamentCost == null ? c.textFaint : c.textMuted)} title={costHint(j)}>
+              <MaybeEstimated estimated={j.filamentEstimated}>{fmtCost(j.filamentCost)}</MaybeEstimated>
             </div>
             <div
-              style={monoText(12, j.energy_kwh == null ? c.textFaint : c.textMuted)}
-              title={j.avg_power_w != null ? `Average ${Math.round(j.avg_power_w)} W${j.max_power_w != null ? `, peak ${Math.round(j.max_power_w)} W` : ""}` : undefined}
+              style={monoText(12, j.energyKwh == null ? c.textFaint : c.textMuted)}
+              title={j.avgPowerW != null ? `Average ${Math.round(j.avgPowerW)} W${j.maxPowerW != null ? `, peak ${Math.round(j.maxPowerW)} W` : ""}` : undefined}
             >
-              {j.energy_kwh == null ? "—" : fmtKwh(j.energy_kwh)}
+              {j.energyKwh == null ? "—" : fmtKwh(j.energyKwh)}
             </div>
             <div
               data-testid="print-job-energy-cost"
-              style={monoText(12, j.energy_cost == null ? c.textFaint : c.textMuted)}
-              title={j.energy_cost != null ? `${fmtKwh(j.energy_kwh)} at $${j.energy_price} per kWh` : j.energy_kwh == null ? "No energy figure for this print" : "No price per kWh for this month: fill in the average cost on the Power page"}
+              style={monoText(12, j.energyCost == null ? c.textFaint : c.textMuted)}
+              title={j.energyCost != null ? `${fmtKwh(j.energyKwh)} at $${j.energyPrice} per kWh` : j.energyKwh == null ? "No energy figure for this print" : "No price per kWh for this month: fill in the average cost on the Power page"}
             >
-              {fmtCost(j.energy_cost)}
+              {fmtCost(j.energyCost)}
             </div>
             <div
               data-testid="print-job-total-cost"
-              style={monoText(12, j.total_cost == null ? c.textFaint : c.heading)}
+              style={monoText(12, j.totalCost == null ? c.textFaint : c.heading)}
               title={totalHint(j)}
             >
-              <MaybeEstimated estimated={j.filament_estimated}>{fmtCost(j.total_cost)}</MaybeEstimated>
+              <MaybeEstimated estimated={j.filamentEstimated}>{fmtCost(j.totalCost)}</MaybeEstimated>
             </div>
           </div>
         ))}

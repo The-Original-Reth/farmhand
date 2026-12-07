@@ -109,14 +109,14 @@ export function ConfigBackupsSection({ printer, open = true, onToggle }) {
                         style={{ display: "flex", alignItems: "center", gap: 8, flex: "1 1 260px", minWidth: 0, border: "none", background: "none", padding: 0, cursor: "pointer", textAlign: "left", ...ui }}
                       >
                         <ChevronRight size={13} color={c.textMuted} style={{ transform: expanded === b.id ? "rotate(90deg)" : "none", flexShrink: 0 }} />
-                        <span style={uiText(14, c.heading)}>{fmtWhen(b.taken_at)}</span>
+                        <span style={uiText(14, c.heading)}>{fmtWhen(b.takenAt)}</span>
                         <Badge tone={b.trigger === "automatic" ? "teal" : "muted"}>{TRIGGER[b.trigger] || b.trigger}</Badge>
                       </button>
                       <span title={changesHint(b.changes) || undefined} style={uiText(12, b.changes && changesText(b.changes) !== "no changes" ? c.amber : c.textFaint)}>
                         {changesText(b.changes)}
                       </span>
                       <span style={monoText(11, c.textFaint)}>
-                        {plural(b.file_count, "file")} · {formatBytes(b.total_bytes)}
+                        {plural(b.fileCount, "file")} · {formatBytes(b.totalBytes)}
                       </span>
                       <div style={{ display: "flex", gap: 6 }}>
                         <a href={configBackupZipUrl(printer.id, b.id)} download style={{ ...headerButton(), textDecoration: "none" }} title="Download the whole backup as a zip">
@@ -127,7 +127,7 @@ export function ConfigBackupsSection({ printer, open = true, onToggle }) {
                           <History size={12} />
                           Restore
                         </button>
-                        {b.has_database && (
+                        {b.hasDatabase && (
                           <button data-testid="backup-restore-database" onClick={() => setDialog({ kind: "restoreDb", backup: b })} style={headerButton()} title="Put Moonraker's whole database back as it was in this backup">
                             <Database size={12} />
                             Database
@@ -167,7 +167,7 @@ export function ConfigBackupsSection({ printer, open = true, onToggle }) {
             setActionError(null);
           }}
         >
-          Put <b style={{ color: c.heading }}>{dialog.file.path}</b> back on {printer.name} as it was on {fmtWhen(dialog.backup.taken_at)}? It
+          Put <b style={{ color: c.heading }}>{dialog.file.path}</b> back on {printer.name} as it was on {fmtWhen(dialog.backup.takenAt)}? It
           replaces the file there now. Farmhand first takes a backup of how things are, so this can be undone the same way.
           Klipper only reads it after a restart, which is left to you (Restart in {klipperUi(printer)}). Not while the printer is printing.
         </ConfirmDialog>
@@ -198,7 +198,7 @@ export function ConfigBackupsSection({ printer, open = true, onToggle }) {
             setActionError(null);
           }}
         >
-          Put Moonraker's whole database on {printer.name} back as it was on {fmtWhen(dialog.backup.taken_at)}? That's its print
+          Put Moonraker's whole database on {printer.name} back as it was on {fmtWhen(dialog.backup.takenAt)}? That's its print
           history, {klipperUi(printer)}'s settings, maintenance and everything else Moonraker keeps: anything newer in them is lost. Moonraker
           restarts itself afterwards and {klipperUi(printer)} reconnects in a few seconds. Farmhand first takes a backup of how things are now,
           so this can be undone the same way. Not while the printer is printing.
@@ -214,7 +214,7 @@ export function ConfigBackupsSection({ printer, open = true, onToggle }) {
             setData(d);
           }}
         >
-          Delete the backup of {fmtWhen(dialog.backup.taken_at)}? Its files are removed from the NAS. This can't be undone.
+          Delete the backup of {fmtWhen(dialog.backup.takenAt)}? Its files are removed from the NAS. This can't be undone.
         </ConfirmDialog>
       )}
     </div>

@@ -44,7 +44,7 @@ export function MaintenanceBanner({ printers, refreshPrinters, onOpenPrinter, ph
               type="button"
               data-testid="maintenance-banner-printer"
               onClick={() => onOpenPrinter(p.id)}
-              title={`${Math.floor(p.service.hours_since ?? 0).toLocaleString()} print hours since the last service — open ${p.name}`}
+              title={`${Math.floor(p.service.hoursSince ?? 0).toLocaleString()} print hours since the last service — open ${p.name}`}
               style={{ background: "none", border: "none", padding: 0, font: "inherit", color: "inherit", textDecoration: "underline", cursor: "pointer" }}
             >
               {p.name}

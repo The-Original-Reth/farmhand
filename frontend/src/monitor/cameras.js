@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { errorText, getPrintProgress, getWebcams } from "../api.js";
+import { errorText, getPrintProgress, getWebcams, normalizeWebcam } from "../api.js";
 import { readStoredObject, writeStored } from "../lib/storage.js";
 
 // Finding every printer's cameras for Monitor. Each printer's cameras show as soon as it answers, so one that's off
@@ -7,10 +7,12 @@ import { readStoredObject, writeStored } from "../lib/storage.js";
 // straight away while the printers are asked again.
 const CAMERAS_KEY = "farmhand.monitorCameras"; // each printer's cameras as it last gave them: { printer id: webcams }
 
-// The cameras remembered from last time, as printer id -> { webcams, error, kept: true } (kept: not asked yet this time)
+// The cameras remembered from last time, as printer id -> { webcams, error, kept: true } (kept: not asked yet this time).
+// Ones remembered before the page kept them as getWebcams gives them (stream_url...) are put in that shape.
+const rememberedCamera = (cam) => ("stream_url" in cam || "snapshot_url" in cam ? normalizeWebcam(cam) : cam);
 function rememberedCameras() {
   const kept = Object.entries(readStoredObject(CAMERAS_KEY)).filter(([, webcams]) => Array.isArray(webcams));
-  return Object.fromEntries(kept.map(([id, webcams]) => [id, { webcams, error: null, kept: true }]));
+  return Object.fromEntries(kept.map(([id, webcams]) => [id, { webcams: webcams.map(rememberedCamera), error: null, kept: true }]));
 }
 
 // Keep a printer's cameras for next time, or forget them (null) when it couldn't be asked

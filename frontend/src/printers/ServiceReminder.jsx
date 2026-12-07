@@ -18,8 +18,8 @@ export function ServiceReminder({ printer }) {
   const [dialog, setDialog] = useState(null); // "done" | null
   const { busy, error, run } = useAction();
   const s = printer.service;
-  const interval = s.interval_hours;
-  const since = s.hours_since ?? 0;
+  const interval = s.intervalHours;
+  const since = s.hoursSince ?? 0;
   const pct = Math.min(100, (since / interval) * 100);
   const n = (v) => Math.floor(v).toLocaleString();
 
@@ -31,7 +31,7 @@ export function ServiceReminder({ printer }) {
   let text;
   if (s.state === "waiting") text = "Starts counting once the printer's print time has been synced.";
   else if (s.state === "off") text = `Switched off for this printer. ${n(since)} print hours since it was last reset.`;
-  else text = `${n(since)} / ${n(interval)} print hours since ${s.last_done ? "the last service" : "counting started"}${s.started_at ? ` (${new Date(s.started_at).toLocaleDateString()})` : ""}.`;
+  else text = `${n(since)} / ${n(interval)} print hours since ${s.lastDone ? "the last service" : "counting started"}${s.startedAt ? ` (${new Date(s.startedAt).toLocaleDateString()})` : ""}.`;
 
   return (
     <div data-testid="service-reminder" data-state={s.state}>
@@ -50,11 +50,11 @@ export function ServiceReminder({ printer }) {
             <div style={{ width: `${pct}%`, height: "100%", background: s.state === "due" ? c.danger : c.teal }} />
           </div>
         )}
-        {s.last_done && (
+        {s.lastDone && (
           <div style={uiText(12, c.textFaint, { marginTop: 4 })}>
-            Last done {new Date(s.last_done.done_at).toLocaleString()}
-            {typeof s.last_done.printtime === "number" && `, at ${(s.last_done.printtime / 3600).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} print hours`}
-            , after {n(s.last_done.hours)} hours{s.last_done.note ? ` — “${s.last_done.note}”` : ""}
+            Last done {new Date(s.lastDone.doneAt).toLocaleString()}
+            {typeof s.lastDone.printtime === "number" && `, at ${(s.lastDone.printtime / 3600).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} print hours`}
+            , after {n(s.lastDone.hours)} hours{s.lastDone.note ? ` — “${s.lastDone.note}”` : ""}
           </div>
         )}
         {error && <div style={uiText(12, c.amber, { marginTop: 4 })}>{error}</div>}

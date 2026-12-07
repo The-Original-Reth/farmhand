@@ -317,7 +317,7 @@ export function PowerSection({ prices = NO_PRICES, onEnergyPrice, onMonthPrice, 
                     </div>
                   ) : (
                     <>
-                      <div style={monoText(12, c.textMuted)}>{fmtKwh(x.data.meter?.energy_kwh)}</div>
+                      <div style={monoText(12, c.textMuted)}>{fmtKwh(x.data.meter?.energyKwh)}</div>
                       <div style={monoText(12, mine?.whole != null ? c.heading : c.textFaint)}>{mine?.whole != null ? fmtKwh(mine.whole) : "—"}</div>
                       <div style={monoText(12, c.textMuted)}>{share != null ? `${share}%` : "—"}</div>
                       <div data-testid="power-printer-cost" style={monoText(12, printerCost(x, selected) != null ? c.heading : c.textFaint)}>

@@ -46,10 +46,10 @@ export function RestoreDialog({ printer, backup, onClose, onDone }) {
       onDone(d);
     });
   const settingsKeys = plan ? plan.settings.reduce((n, s) => n + s.keys.length, 0) : 0;
-  const overSsh = plan ? (plan.files.over_ssh || []).length : 0;
-  const nothing = plan && plan.files.put_back.length === 0 && overSsh === 0 && settingsKeys === 0;
+  const overSsh = plan ? (plan.files.overSsh).length : 0;
+  const nothing = plan && plan.files.putBack.length === 0 && overSsh === 0 && settingsKeys === 0;
   return (
-    <Modal title={`Restore ${printer.name} to ${fmtWhen(backup.taken_at)}`} onClose={busy ? () => {} : onClose} width={620} closeOnBackdrop={!busy}>
+    <Modal title={`Restore ${printer.name} to ${fmtWhen(backup.takenAt)}`} onClose={busy ? () => {} : onClose} width={620} closeOnBackdrop={!busy}>
       <div style={uiText(13, c.textMuted, { lineHeight: 1.6 })}>
         {result ? (
           <>
@@ -68,19 +68,19 @@ export function RestoreDialog({ printer, backup, onClose, onDone }) {
               <div>{printer.name} is already as it was in this backup: nothing would change.</div>
             ) : (
               <div>
-                Restore puts {[plan.files.put_back.length + overSsh && plural(plan.files.put_back.length + overSsh, "config file"), settingsKeys && plural(settingsKeys, "Moonraker setting")].filter(Boolean).join(" and ")} back
-                on {printer.name} as {plan.files.put_back.length + overSsh + settingsKeys === 1 ? "it was" : "they were"} in this backup ({plural(plan.files.same, "file")} already the same).
+                Restore puts {[plan.files.putBack.length + overSsh && plural(plan.files.putBack.length + overSsh, "config file"), settingsKeys && plural(settingsKeys, "Moonraker setting")].filter(Boolean).join(" and ")} back
+                on {printer.name} as {plan.files.putBack.length + overSsh + settingsKeys === 1 ? "it was" : "they were"} in this backup ({plural(plan.files.same, "file")} already the same).
                 Nothing is deleted. Farmhand first takes a backup of how things are now, so this can be undone by restoring that one.
                 Klipper only reads its config after a restart, which is left to you (Restart in {klipperUi(printer)}). Not while the printer is printing.
               </div>
             )}
-            <PathList title="Config files put back" paths={plan.files.put_back} tone={c.text} />
-            <PathList title="Read-only to Moonraker, written where they really are over SSH (the link stays)" paths={plan.files.over_ssh || []} tone={c.text} />
+            <PathList title="Config files put back" paths={plan.files.putBack} tone={c.text} />
+            <PathList title="Read-only to Moonraker, written where they really are over SSH (the link stays)" paths={plan.files.overSsh} tone={c.text} />
             <PathList title="Moonraker settings put back" paths={plan.settings.map((s) => `${s.namespace}: ${s.keys.join(", ")}`)} tone={c.text} />
-            <PathList title="Left as they are (read-only on the printer: set up SSH to put them back)" paths={plan.files.read_only} />
-            <PathList title="On the printer but not in this backup (left as they are)" paths={plan.left_alone} />
+            <PathList title="Left as they are (read-only on the printer: set up SSH to put them back)" paths={plan.files.readOnly} />
+            <PathList title="On the printer but not in this backup (left as they are)" paths={plan.leftAlone} />
             <div style={uiText(12, c.textFaint, { marginTop: 10 })}>
-              Moonraker's print history isn't part of this: {backup.has_database ? "Restore database puts back Moonraker's whole database, history included." : "this backup has no copy of Moonraker's database (SSH wasn't set up)."}
+              Moonraker's print history isn't part of this: {backup.hasDatabase ? "Restore database puts back Moonraker's whole database, history included." : "this backup has no copy of Moonraker's database (SSH wasn't set up)."}
             </div>
           </>
         ) : null}
