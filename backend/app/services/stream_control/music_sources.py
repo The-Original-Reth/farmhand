@@ -107,6 +107,24 @@ def _ask(plugin_id: str, target: tuple[str, str] | None) -> tuple[list[str], str
     return tracks, problem
 
 
+def rescan(db: Session) -> None:
+    """Scan folder: each stream plugin whose music folder is chosen reads its own folder again (POST <address>
+    /api/stream/scan: a plugin reads it only when asked, so tracks it couldn't see while its NAS was away stay away
+    until then), and its list is asked for afresh. One that doesn't answer is left: its music folder says why."""
+    for plugin_id in design.settings(db)["music_from"]:
+        if plugin_id == design.OWN_MUSIC:
+            continue
+        target = _target(db, plugin_id)
+        if target is None:
+            continue
+        try:
+            with httpx.Client(transport=remote.transport, timeout=LIST_TIMEOUT, follow_redirects=False) as client:
+                client.post(f"{target[0]}{PAGE_PATH}/scan", headers={"Accept": "application/json"})
+        except httpx.HTTPError:
+            pass
+        _listed.pop(plugin_id, None)
+
+
 def forget() -> None:
     _listed.clear()
     _good.clear()
