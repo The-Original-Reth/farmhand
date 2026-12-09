@@ -202,8 +202,10 @@ async def _take_in(files: list[UploadFile], most: int, add) -> None:
 
 @router.post("/scan")
 def scan_folder(db: Session = Depends(get_db)):
-    """Read the stream folder again (pictures or music copied in, or taken out, by hand)."""
+    """Read the stream folder again (pictures or music copied in, or taken out, by hand), and the music folders of the
+    stream plugins chosen for the music theirs."""
     media.media(db, scan=True)
+    music_sources.rescan(db)
     return page(db, with_streams=False)
 
 
@@ -215,6 +217,7 @@ def reconnect_nas(db: Session = Depends(get_db)):
     with answer_errors():
         network_shares_service.reconnect_holding(db, storage.effective_root("stl"))
     media.media(db, scan=True)
+    music_sources.rescan(db)
     return page(db, with_streams=False)
 
 

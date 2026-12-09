@@ -53,6 +53,7 @@ class FakeStreams:
         self.refuse: dict[str, str] = {}  # host -> why it won't go live
         self.down: set[str] = set()
         self.asked: list[str] = []
+        self.unseen: set[str] = set()  # hosts whose music folder they couldn't read (their NAS away) until they scan it
         self.music: dict[str, dict] = {}  # host -> its music going out while live: {on, playing, track, at}
         # the YouTube plugin's own layout, as its own page's API gives it (Copy layout)
         self.own_layout = {
@@ -93,6 +94,9 @@ class FakeStreams:
                 return httpx.Response(206, content=body[start:end + 1], headers={
                     "accept-ranges": "bytes", "content-range": f"bytes {start}-{end}/{len(body)}", "etag": '"e1"'})
             return httpx.Response(200, content=body, headers={"accept-ranges": "bytes", "etag": '"e1"'})
+        if request.method == "POST" and path == "/api/stream/scan":  # reads its stream folder again
+            self.unseen.discard(host)
+            path = "/api/stream"
         if path.startswith("/api/stream") and not path.startswith("/api/stream-control"):  # a plugin from before Stream control
             if path == "/api/stream/start":
                 if host in self.refuse:
@@ -103,7 +107,7 @@ class FakeStreams:
             live = self.live.get(host, False)
             return httpx.Response(200, json={
                 "settings": {"channel": "printfarm"} if host == "twitch" else self.own_layout,
-                "media": {"images": ["logo.png"], "slideshows": [{"name": "Prints", "images": ["a.png", "blank:1", "b.png"]}], "music": ["beat.mp3"]},
+                "media": {"images": ["logo.png"], "slideshows": [{"name": "Prints", "images": ["a.png", "blank:1", "b.png"]}], "music": [] if host in self.unseen else ["beat.mp3"]},
                 "status": {
                     "live": live, "error": None,
                     "youtube": {"watch_url": "https://youtu.be/x", "studio_url": "https://studio.youtube.com/video/x/livestreaming", "viewers": 7}
@@ -443,6 +447,31 @@ def test_music_plays_from_the_folders_chosen_without_copying(api):
     m = api.put("/stream-control", json={"music_from": ["stream-control", "stream"]}).json()["media"]
     assert m["music"] == ["own.mp3", "beat.mp3"]
     assert api.put("/stream-control", json={"music_from": []}).status_code == 422
+
+
+def test_scan_folder_brings_back_a_plugins_music_it_couldnt_see(api):
+    """A stream plugin that started while its NAS was away has an empty music folder until it reads it again: Scan
+    folder (and Reconnect NAS) tell the plugins whose music is chosen to, so the tracks come back."""
+    fake = FakeStreams()
+    remote.transport = httpx.MockTransport(fake.handle)
+    switch(api)
+    add_stream_plugin(api, "stream", "YouTube")
+    add_stream_plugin(api, "twitch", "Twitch")
+    fake.unseen.update({"stream", "twitch"})
+    assert api.put("/stream-control", json={"music_from": ["stream"]}).json()["media"]["music"] == []
+
+    m = api.post("/stream-control/scan").json()["media"]
+    assert m["music"] == ["beat.mp3"]
+    assert "POST stream/api/stream/scan" in fake.asked
+    assert "POST twitch/api/stream/scan" not in fake.asked  # (its music isn't chosen)
+
+    # one that doesn't answer: Scan folder still reads the stream folder, and its music folder says why
+    music_sources.forget()
+    fake.down.add("stream")
+    r = api.post("/stream-control/scan")
+    assert r.status_code == 200
+    [youtube] = [x for x in r.json()["media"]["music_sources"] if x["id"] == "stream"]
+    assert youtube["problem"]
 
 
 def test_a_plugins_track_can_be_started_mid_track(api):
