@@ -81,11 +81,22 @@ export function libraryRoutes(ctx) {
   on("GET", "/bundles", () => farm.bundles.map(bundleOut));
   on("GET", "/bundles/:id", ({ id }) => bundleOut(bundle(id)));
   // The mockup can't open a 3MF: it reads the printer from the file's name ("VT_1190_-_…" is the VT 1190) and takes
-  // the preset and settings that printer's 3MFs mostly use. Uploads are kept as versions with those settings.
+  // the preset and settings that printer's 3MFs mostly use. A name starting with a printer in square brackets
+  // ("[VT 1190 (0.25 nozzle)] Frog.3mf") was sliced for that preset, known here or not. Uploads are kept as versions with those settings.
   const squash = (t) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
+  // as the real API: the printer called that, else the one with 3MFs sliced for it, else the only one with that printer profile
+  const findByProfileName = (name) => {
+    const called = farm.printers.find((p) => p.name === name);
+    const sliced = farm.bundles.find((b) => b.versions.some((v) => v.printer_profile_name === name));
+    const having = [...new Set(farm.subPrinters.filter((s) => s.name === name || (s.aliases || []).includes(name)).map((s) => s.printer_id))]
+      .filter((id) => !printer(id).decommissioned);
+    return called || (sliced && printer(sliced.printer_id)) || (having.length === 1 ? printer(having[0]) : null);
+  };
   const readThreemf = (body) => {
     const file = (body.files || []).find((f) => /\.3mf$/i.test(f));
     if (!file) throw new HttpError(422, "Drop a .3mf file");
+    const named = /^\[([^\]]+)\]/.exec(file)?.[1].trim();
+    if (named) return { file, printer: findByProfileName(named), profile: named, preset: named, like: null };
     const p = [...farm.printers].sort((a, b) => b.name.length - a.name.length).find((x) => squash(file).startsWith(squash(x.name)));
     const versions = p ? farm.bundles.filter((b) => b.printer_id === p.id).flatMap((b) => b.versions) : [];
     const count = {};
@@ -105,7 +116,7 @@ export function libraryRoutes(ctx) {
     farm.versionSettings[id] = { ...(read.like ? farm.versionSettings[read.like.id] : {}), ...(read.preset ? { printer_settings_id: read.preset } : {}) };
     b.versions.unshift({
       id, version: number, filename: number > 1 ? read.file.replace(/\.3mf$/i, ` ver ${number}.3mf`) : read.file, slicer_family: "prusaslicer",
-      slicer_display_name: read.like?.slicer_display_name || "PrusaSlicer 2.9.6", printer_profile_name: p.name, uploaded_at: iso(nowUnix()),
+      slicer_display_name: read.like?.slicer_display_name || "PrusaSlicer 2.9.6", printer_profile_name: read.profile || p.name, uploaded_at: iso(nowUnix()),
       monument: number === 1, monument_note: number === 1 ? "Initial upload" : null, full_files_retained: true,
       thumbnail_path: read.like?.thumbnail_path || null, thumb: read.like?.thumb || null,
       gcode_name: gcode ? read.file.replace(/\.3mf$/i, gcode.slice(gcode.lastIndexOf(".")).toLowerCase()) : null, sub_printer_id: sub ? sub.id : null,
@@ -114,7 +125,7 @@ export function libraryRoutes(ctx) {
   on("POST", "/bundles/inspect", (_, body) => {
     const read = readThreemf(body);
     return {
-      printer_profile_name: read.printer ? read.printer.name : null, printer_preset_name: read.preset,
+      printer_profile_name: read.profile || (read.printer ? read.printer.name : null), printer_preset_name: read.preset,
       slicer_display_name: read.like?.slicer_display_name || "PrusaSlicer 2.9.6", matched_printer: read.printer ? printerOut(read.printer) : null,
     };
   });

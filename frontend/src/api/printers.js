@@ -144,6 +144,13 @@ export const updatePrinter = (
 // Only a decommissioned printer with no 3MF files kept for it (409 otherwise, saying why)
 export const deletePrinter = (id) => del(`/printers/${id}`);
 
+// A printer that's really a preset of another: made a printer profile of it, with its 3MFs, printer profiles, notes and
+// places in projects, then deleted. preview: { moves, lost, blockers }, a plain line each (with blockers it's refused).
+// make: resolves to the other printer as it now stands.
+const asProfilePath = (id, targetId) => `/printers/${id}/as-profile-of/${targetId}`;
+export const previewPrinterProfile = (id, targetId) => request(asProfilePath(id, targetId));
+export const makePrinterProfile = (id, targetId) => post(`${asProfilePath(id, targetId)}?confirm=true`);
+
 // ---- a printer's printer profiles: its printer presets in the slicer (found from its 3MFs, or added here). Each
 // resolves to the whole printer as it now stands. 409 when the printer already has one by that name. ----
 const subPrinterPath = (printerId, subPrinterId) => `/printers/${printerId}/sub-printers/${subPrinterId}`;

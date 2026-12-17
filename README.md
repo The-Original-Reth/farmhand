@@ -217,8 +217,9 @@ sudo docker compose down -v
 **Models and 3MF files**
 - Browsing STL folders and printers, and each 3MF's version history
 - Uploading an STL/OBJ/STEP model, or a 3MF to an existing model or a new one. Dropping a 3MF reads its
-  embedded printer profile: if that printer is registered it's used automatically; if not, you choose between
-  creating it from the file (named exactly as the profile, so later uploads match) or picking an existing one
+  embedded printer profile: if that printer is registered it's used automatically; if not, you say whether it's a
+  preset of **a printer you already have** (the default, with the likeliest one picked when Farmhand can tell) or
+  **a new printer**, named exactly as the profile. Either way, later uploads sliced for it go there by themselves
 - **Upload progress.** Every upload (models, 3MFs, G-code, project files, a BOM, a print sent to a Prusa,
   Stream control's pictures and music) shows a progress bar while it goes: the file's name, how much is sent of
   its size and how much is left, and with several files which one of how many and how far along all of them are.
@@ -410,6 +411,10 @@ files, BOM, 3MF files, Printers), each folding away with the arrow by its headin
 - Sortable by name, type, wired IP or wireless IP (remembered); add, edit and decommission. A decommissioned printer
   can be deleted (**Delete** on its page) once it has no 3MF files left; its print history, notes and maintenance go
   with it
+- **Move under another printer** (on a printer's page) is for one that's really a preset of another: it becomes a
+  printer profile of the printer you pick, with its 3MF files, notes and places in projects, and stops being a printer
+  of its own. Farmhand first shows what moves and what's deleted. A printer with a print history, power readings,
+  maintenance or config backups can't be moved this way, since those would be lost
 - A **Mainsail**, **Fluidd** or **PrusaLink** button on each, showing the printer's own page inside Farmhand, and an arrow
   beside it opening it in a new window
 - Each printer page: its details and notes, then its **Moonraker** (or **PrusaLink**), **Energy** and **Maintenance**

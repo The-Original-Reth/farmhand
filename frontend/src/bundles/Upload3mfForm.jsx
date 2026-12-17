@@ -11,6 +11,7 @@ import {
 import { useData } from "../data.jsx";
 import { useAction } from "../hooks/useAction.js";
 import { useUpload } from "../hooks/useUpload.js";
+import { suggestPrinter } from "../lib/suggestPrinter.js";
 
 import { SubPrinterChoice, subPrinterFields, useSubPrinterPick } from "./SubPrinterChoice.jsx";
 import { newestFirst } from "./versions.jsx";
@@ -38,8 +39,9 @@ export function Upload3mfForm({ presetModel, onClose, onUploaded }) {
   const [inspecting, setInspecting] = useState(false);
   const [inspection, setInspection] = useState(null); // { printerProfileName, slicer, matchedPrinter }
   const [inspectError, setInspectError] = useState(null);
-  const [printerChoice, setPrinterChoice] = useState("create"); // "create" | "existing"
+  const [printerChoice, setPrinterChoice] = useState("existing"); // "existing" | "create"
   const [existingPrinterId, setExistingPrinterId] = useState("");
+  const [suggestedPrinterId, setSuggestedPrinterId] = useState(null); // the one Farmhand picked as the likeliest
   const inspectSeq = useRef(0);
   const [versionChoice, setVersionChoice] = useState(null); // null = take the default; "new"; or the id of an entry
 
@@ -88,9 +90,13 @@ export function Upload3mfForm({ presetModel, onClose, onUploaded }) {
       const result = await upload.send([file], (t) => inspectThreemf(file, t));
       if (seq !== inspectSeq.current) return;
       setInspection(result);
-      // Sensible default: create the file's printer if it has one, else pick an existing one
-      setPrinterChoice(result.printerProfileName ? "create" : "existing");
-      setExistingPrinterId("");
+      // An unknown printer is usually a new preset of one already here, so an existing printer is the default, the
+      // likeliest one picked. With none here yet, the file's own is added.
+      const inUse = printers.filter((p) => !p.decommissioned);
+      const likely = suggestPrinter(inUse, result.printerProfileName, result.printerPresetName);
+      setSuggestedPrinterId(likely?.id ?? null);
+      setPrinterChoice(result.printerProfileName && inUse.length === 0 ? "create" : "existing");
+      setExistingPrinterId(likely ? String(likely.id) : "");
     } catch (e) {
       if (seq !== inspectSeq.current) return;
       setInspectError(errorText(e));
@@ -183,7 +189,7 @@ export function Upload3mfForm({ presetModel, onClose, onUploaded }) {
       <PrinterFromFile
         inspecting={inspecting} inspectError={inspectError} inspection={inspection}
         printerChoice={printerChoice} setPrinterChoice={setPrinterChoice}
-        existingPrinterId={existingPrinterId} setExistingPrinterId={setExistingPrinterId}
+        existingPrinterId={existingPrinterId} setExistingPrinterId={setExistingPrinterId} suggestedPrinterId={suggestedPrinterId}
       />
 
       {targetPrinter && (

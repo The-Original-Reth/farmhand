@@ -45,11 +45,12 @@ function NewBundleVersionDialog({ bundle, onClose }) {
     upload.cancel(); // an earlier file still being read: not needed now
     if (!file || !printerName) return;
     try {
-      const { printerProfileName, printerPresetName } = await upload.send([file], (t) => inspectThreemf(file, t));
+      const { printerProfileName, printerPresetName, matchedPrinter } = await upload.send([file], (t) => inspectThreemf(file, t));
       if (latest.current !== file) return;
       setPreset({ file, name: printerPresetName, read: true });
       const known = new Set([printerName, ...bundle.versions.map((v) => v.profile).filter(Boolean)]);
-      if (printerProfileName && !known.has(printerProfileName)) setWrong(wrongPrinter("3MF", printerProfileName, printerName));
+      const fits = known.has(printerProfileName) || matchedPrinter?.id === bundle.printerId; // or another preset of its printer
+      if (printerProfileName && !fits) setWrong(wrongPrinter("3MF", printerProfileName, printerName));
     } catch {
       /* not readable here: the upload answers for it */
     }

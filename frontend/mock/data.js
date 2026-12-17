@@ -94,6 +94,13 @@ export function buildFarm() {
       moonraker: null,
       notes: "Retired 2025. Kept for its 3MF history.", serviceHoursSince: null, serviceHistory: [], serviceNotes: "",
     },
+    {
+      // really a preset of the VT 1190, added as a printer by a 3MF that named it: for Move under another printer
+      id: 6, name: "VT 1190 (0.6 nozzle) - MattMires", kind: null, wired_ip: null, wireless_ip: null,
+      decommissioned: false, created_at: iso(NOW - 14 * DAY),
+      moonraker: null,
+      notes: "", serviceHoursSince: null, serviceHistory: [], serviceNotes: "",
+    },
   ];
 
   for (const p of printers) {
@@ -171,6 +178,9 @@ export function buildFarm() {
   bundles.push(bundle(5, 5, [1], "shark-vt1190", 160, [{
     name: "Core One - Prusa Slicer - MMMini_GreatWhiteShark.3mf",
     changes: { printer_settings_id: "Original Prusa CORE One HF0.4 nozzle", filament_type: "PETG", filament_density: "1.27", filament_cost: "24.99" },
+  }]));
+  bundles.push(bundle(6, 6, [2], "frog-vt1190", 14, [{
+    name: "Frog (0.6 nozzle).3mf", changes: { printer_settings_id: "VT 1190 (0.6 nozzle) - MattMires", nozzle_diameter: "0.6" },
   }]));
   bundles[2].starred_version_id = bundles[2].versions.find((v) => v.version === 2).id; // v2 is the keeper
   // The slicer's "filament used [mm]" in a version's stored G-code (version id -> mm): what a PrusaLink print's filament
@@ -406,7 +416,7 @@ export function buildFarm() {
         },
       ],
     },
-    { id: 2, name: "Frog keychains for the fair", created_at: iso(NOW - 20 * DAY), doc_files: [], cad_files: [], stl_files: [], threemf_files: [], source_model_ids: [2, 3], bundle_ids: [3], printer_ids: [1], parts: [] },
+    { id: 2, name: "Frog keychains for the fair", created_at: iso(NOW - 20 * DAY), doc_files: [], cad_files: [], stl_files: [], threemf_files: [], source_model_ids: [2, 3], bundle_ids: [3, 6], printer_ids: [1, 6], parts: [] },
   ];
 
   return {

@@ -119,6 +119,7 @@ def test_which_changes_touch_which_files():
 
     every = config_service.EVERYTHING
     assert _what_changed("/printers") == every and _what_changed("/printers/3") == every  # added / edited
+    assert _what_changed("/printers/3/as-profile-of/4") == every  # gone, the other printer and the models' files change
     assert _what_changed("/printers/3/notes") == config_service.MirrorScope(printers={3})
     assert _what_changed("/printers/3/moonraker/sync") == config_service.MirrorScope(printers={3})
     assert _what_changed("/printers/3/config-backups/5/restore") is None  # backups are on the NAS already

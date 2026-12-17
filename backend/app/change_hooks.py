@@ -48,6 +48,8 @@ def _what_changed(path: str) -> "config_service.MirrorScope | None":
             return None  # a printer's backups are files on the NAS already, not part of its settings file
         if parts[2:] == ["webcams", "webrtc"]:
             return None  # only sets up a camera's video
+        if parts[2:3] == ["as-profile-of"]:
+            return config_service.EVERYTHING  # its file goes, the other printer's and the models' files change
         if len(parts) > 2 and parts[1].isdigit():
             return config_service.MirrorScope(printers={int(parts[1])})  # its notes, a sync, its service...
         return config_service.EVERYTHING  # added, renamed, retired or deleted: file names and models' files follow

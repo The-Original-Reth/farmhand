@@ -7,7 +7,7 @@ import { Dropzone, FieldSelect, SegmentedToggle, TextField } from "../components
 
 // The printer the 3MF is for: read from the file, with a way out when it isn't registered
 export function PrinterFromFile({
-  inspecting, inspectError, inspection, printerChoice, setPrinterChoice, existingPrinterId, setExistingPrinterId,
+  inspecting, inspectError, inspection, printerChoice, setPrinterChoice, existingPrinterId, setExistingPrinterId, suggestedPrinterId,
 }) {
   const { printers } = useData();
   // Decommissioned printers shouldn't be offered as a home for new files
@@ -35,7 +35,7 @@ export function PrinterFromFile({
             {canCreatePrinter ? (
               <>
                 This file was sliced for <span style={{ color: c.heading }}>“{inspection.printerProfileName}”</span>, which
-                isn't registered yet.
+                Farmhand doesn't know yet. Is it a preset of a printer you already have, or a new printer?
               </>
             ) : (
               <>This file doesn't say which printer it was sliced for.</>
@@ -47,28 +47,35 @@ export function PrinterFromFile({
               value={printerChoice}
               onChange={setPrinterChoice}
               options={[
-                { value: "create", label: `Create “${inspection.printerProfileName}”` },
-                { value: "existing", label: "Use an existing printer" },
+                { value: "existing", label: "A printer I already have" },
+                { value: "create", label: "A new printer" },
               ]}
             />
           )}
 
           {canCreatePrinter && printerChoice === "create" && (
             <div style={uiText(11, c.textFaint, { lineHeight: 1.5 })}>
-              A printer named exactly “{inspection.printerProfileName}” will be added to the registry, and this file
-              will be locked to it. You can fill in its type and IP addresses later.
+              Only for another machine. A printer named exactly “{inspection.printerProfileName}” will be added, and this
+              file will be locked to it. You can fill in its type and IP addresses later.
             </div>
           )}
 
           {(printerChoice === "existing" || !canCreatePrinter) &&
             (selectablePrinters.length > 0 ? (
-              <FieldSelect
-                label="Printer"
-                placeholder="Select a printer…"
-                value={existingPrinterId}
-                onChange={setExistingPrinterId}
-                options={selectablePrinters.map((p) => ({ value: String(p.id), label: p.name }))}
-              />
+              <>
+                <FieldSelect
+                  label={existingPrinterId && existingPrinterId === String(suggestedPrinterId) ? "Printer (Farmhand’s guess)" : "Printer"}
+                  placeholder="Select a printer…"
+                  value={existingPrinterId}
+                  onChange={setExistingPrinterId}
+                  options={selectablePrinters.map((p) => ({ value: String(p.id), label: p.name }))}
+                />
+                {canCreatePrinter && (
+                  <div style={uiText(11, c.textFaint, { lineHeight: 1.5, marginTop: -6 })}>
+                    Later files sliced for “{inspection.printerProfileName}” will go to this printer by themselves.
+                  </div>
+                )}
+              </>
             ) : (
               <div style={uiText(12, c.amber, { lineHeight: 1.5 })}>
                 There are no registered printers to choose from yet — add one under Printers first.

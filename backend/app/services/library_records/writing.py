@@ -122,3 +122,19 @@ def request_write(kind: str | None = None, owner_id: int | None = None) -> None:
             write_all(db)
 
     background.run(write_it)
+
+
+def request_write_bundles(bundle_ids: list[int]) -> None:
+    """After a change to several 3MFs at once (their printer became another's profile): their records, one after
+    another in the background."""
+    def write_them(db: Session):
+        for bundle_id in bundle_ids:
+            try:
+                write_bundle(db, bundle_id)
+            except storage.StorageUnavailableError:
+                raise  # the folder is away: all of them would fail the same way
+            except Exception:  # noqa: BLE001 - one record failing must not stop the rest
+                log.exception("Writing the record of 3MF %s failed", bundle_id)
+
+    if bundle_ids:
+        background.run(write_them)

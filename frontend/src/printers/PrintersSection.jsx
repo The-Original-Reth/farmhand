@@ -15,6 +15,7 @@ export function PrintersSection({ path, setPath, compareSelection, toggleCompare
       compareSelection={compareSelection}
       toggleCompareSelect={toggleCompareSelect}
       onDeleted={() => setPath([path[0]])} // back to the list
+      onMoved={(printerId) => setPath([path[0], { printerId }])} // to the printer it's a printer profile of now
     />
   ) : (
     <PrinterList setPath={setPath} sort={sort} onSortChange={onSortChange} />

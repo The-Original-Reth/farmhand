@@ -8,10 +8,12 @@ from ..errors import answer_errors
 from ..schemas.bundle import BundleOut
 from ..schemas.notes import NotesConflictOut, NotesUpdate
 from ..schemas.printer import (
-    DefaultSubPrinterIn, DiscoveredPrinterOut, PrinterCreate, PrinterOut, PrinterUpdate, SubPrinterCopyIn,
-    SubPrinterIn, SubPrinterPartIn, SubPrinterPartOut, SubPrinterPartRow, SubPrinterSettingsCopyOut,
+    DefaultSubPrinterIn, DiscoveredPrinterOut, PrinterCreate, PrinterOut, PrinterToProfileOut, PrinterUpdate,
+    SubPrinterCopyIn, SubPrinterIn, SubPrinterPartIn, SubPrinterPartOut, SubPrinterPartRow, SubPrinterSettingsCopyOut,
 )
-from ..services import bundle_service, print_progress, printer_discovery, printer_reports, printer_service, sub_printer_service
+from ..services import (
+    bundle_service, print_progress, printer_discovery, printer_reports, printer_service, printer_to_profile, sub_printer_service,
+)
 from .common import require_confirm, require_printer
 
 router = APIRouter(prefix="/printers", tags=["printers"])
@@ -87,6 +89,30 @@ def delete_printer(printer_id: int, confirm: bool = Query(False), db: Session = 
     with answer_errors(409):
         printer_service.delete_printer(db, printer_id)
     return Response(status_code=204)
+
+
+@router.get("/{printer_id}/as-profile-of/{target_id}", response_model=PrinterToProfileOut)
+def preview_printer_as_profile(printer_id: int, target_id: int, db: Session = Depends(get_db)):
+    """
+    What making this printer a printer profile of another would do, in plain language: {printer, target, moves, lost,
+    blockers}. With blockers (its print history, say) it can't be done. Changes nothing.
+    """
+    require_printer(db, printer_id)
+    require_printer(db, target_id)
+    return printer_to_profile.preview(db, printer_id, target_id)
+
+
+@router.post("/{printer_id}/as-profile-of/{target_id}", response_model=PrinterOut)
+def make_printer_a_profile(printer_id: int, target_id: int, confirm: bool = Query(False), db: Session = Depends(get_db)):
+    """
+    Make this printer a printer profile of another: its 3MFs, printer profiles, notes and places in projects go there,
+    then it's deleted. All or nothing. 409 with the reason when it can't be. Answers the other printer.
+    """
+    require_confirm(confirm, "This deletes the printer once its 3MFs have moved: pass confirm=true to proceed")
+    require_printer(db, printer_id)
+    require_printer(db, target_id)
+    with answer_errors(409):
+        return printer_to_profile.move(db, printer_id, target_id)
 
 
 @router.get("/{printer_id}/bundles", response_model=list[BundleOut])

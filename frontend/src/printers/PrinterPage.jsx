@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Cable, FileBox, Lock, Pencil, Printer, Trash2, Wifi } from "lucide-react";
+import { Cable, CornerDownRight, FileBox, Lock, Pencil, Printer, Trash2, Wifi } from "lucide-react";
 import { c, fs, mono, ui } from "../theme.js";
 import { linkButton, monoText, toolButton, uiText } from "../styles.js";
 import { deletePrinter, renameBundle } from "../api.js";
@@ -20,6 +20,7 @@ import { MoonrakerCard, useMoonraker } from "./Moonraker.jsx";
 import { PrintHistory } from "./PrintHistory.jsx";
 import { ConfigBackupsSection } from "./ConfigBackups.jsx";
 import { WebUiButton } from "./PrinterWebUi.jsx";
+import { MoveUnderPrinter, printersToMoveUnder } from "./MoveUnderPrinter.jsx";
 import { EditPrinterForm } from "./PrinterForms.jsx";
 import { PrusaLinkCard, usePrusaLink } from "./PrusaLink.jsx";
 import { SubPrinters, usesSubPrinter } from "./SubPrinters.jsx";
@@ -112,12 +113,13 @@ function PrinterLive({ printer, sections, refreshPrinters, children }) {
 }
 
 // One printer: its 3MF search, details and notes, Moonraker or PrusaLink with maintenance, its 3MF files and history
-export function PrinterPage({ printerId, compareSelection, toggleCompareSelect, onDeleted }) {
-  const { printers, bundlesForPrinter, modelsForPrinter, modelsForBundle, refreshPrinters } = useData();
+export function PrinterPage({ printerId, compareSelection, toggleCompareSelect, onDeleted, onMoved }) {
+  const { printers, bundlesForPrinter, modelsForPrinter, modelsForBundle, refresh, refreshPrinters } = useData();
   const expansion = useBundleExpansion();
   const phone = usePhone(); // the printer card stacks its buttons under the name
   const [editPrinterOpen, setEditPrinterOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false); // making it a printer profile of another printer
   const [query, setQuery] = useState(""); // the search for this printer's 3MF files
   const [subFilter, setSubFilter] = useState(null); // only the 3MFs sliced with this printer profile (its id); null = all
 
@@ -164,6 +166,17 @@ export function PrinterPage({ printerId, compareSelection, toggleCompareSelect, 
           printers, parts and maintenance go with it. This can't be undone.
         </ConfirmDialog>
       )}
+      {moveOpen && (
+        <MoveUnderPrinter
+          printer={printer}
+          onClose={() => setMoveOpen(false)}
+          onMoved={async (targetId) => {
+            setMoveOpen(false);
+            onMoved(targetId); // off its page before it's gone from the list
+            await refresh();
+          }}
+        />
+      )}
       {/* searches this printer's 3MF files (listed further down); at the top so it's the first thing to hand */}
       {allBundles.length > 0 && (
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -186,6 +199,7 @@ export function PrinterPage({ printerId, compareSelection, toggleCompareSelect, 
       <PrinterCard
         printer={printer} bundleCount={allBundles.length} modelCount={modelCount} phone={phone}
         onEdit={() => setEditPrinterOpen(true)} onDelete={() => setDeleteOpen(true)}
+        onMove={printersToMoveUnder(printer, printers).length > 0 ? () => setMoveOpen(true) : null}
       />
 
       <SubPrinters
@@ -212,8 +226,9 @@ export function PrinterPage({ printerId, compareSelection, toggleCompareSelect, 
   );
 }
 
-// The printer's own card: its name, type and IPs, its web page and Edit (Delete once it's decommissioned), and its counts
-function PrinterCard({ printer, bundleCount, modelCount, phone, onEdit, onDelete }) {
+// The printer's own card: its name, type and IPs, its web page and Edit (Delete once it's decommissioned), Move under another printer
+// (onMove; null while there's no other), and its counts
+function PrinterCard({ printer, bundleCount, modelCount, phone, onEdit, onDelete, onMove }) {
   return (
     <div>
       <SectionLabel>Printer</SectionLabel>
@@ -273,6 +288,17 @@ function PrinterCard({ printer, bundleCount, modelCount, phone, onEdit, onDelete
               Edit
             </button>
           </div>
+          {onMove && (
+            <button
+              data-testid="move-under-printer"
+              onClick={onMove}
+              title="It’s really a preset of another printer: make it a printer profile of that one, with its 3MF files"
+              style={toolButton(12, { marginBottom: phone ? 0 : 3, whiteSpace: "nowrap" })}
+            >
+              <CornerDownRight size={12} />
+              Move under another printer
+            </button>
+          )}
           {printer.decommissioned && (
             <button
               data-testid="delete-printer"

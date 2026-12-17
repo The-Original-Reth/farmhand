@@ -281,3 +281,13 @@ class PrinterUpdate(BaseModel):
         if not v:
             raise ValueError("A printer needs a name")
         return v
+
+
+class PrinterToProfileOut(BaseModel):
+    """What making a printer a printer profile of another would do, a plain line each."""
+
+    printer: str
+    target: str
+    moves: list[str]
+    lost: list[str]
+    blockers: list[str]  # why it can't be done; empty when it can
