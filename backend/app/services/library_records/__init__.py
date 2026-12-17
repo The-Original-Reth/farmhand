@@ -14,10 +14,10 @@ from ..app_settings import instance_id
 from .importing import fill_sub_printers, import_bundles, import_library, import_models
 from .moved import drop_doubles, relink_moved_models
 from .reading import FORMAT, MAX_RECORD_BYTES, MODEL_PREFIX, THREEMF_PREFIX, files_kept_by_others, log
-from .writing import background, request_write, write_all, write_bundle, write_model
+from .writing import background, request_write, request_write_bundles, write_all, write_bundle, write_model
 
 __all__ = [
     "FORMAT", "MAX_RECORD_BYTES", "MODEL_PREFIX", "THREEMF_PREFIX", "background", "drop_doubles", "files_kept_by_others",
     "fill_sub_printers", "import_bundles", "import_library", "import_models", "instance_id", "log", "relink_moved_models",
-    "request_write", "write_all", "write_bundle", "write_model",
+    "request_write", "request_write_bundles", "write_all", "write_bundle", "write_model",
 ]

@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import datetime as dt
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..errors import NotFound
 from .. import notes as notes_helper
 from ..models import (
     Bundle, BundleVersion, Printer, PrinterCamera, PrinterCameraNetwork, PrinterConnection, PrinterNote, PrinterServiceReminder,
-    PrusaLinkConnection, SubPrinter,
+    PrusaLinkConnection, SubPrinter, SubPrinterAlias,
 )
 from . import printer_reports
 
@@ -92,11 +92,14 @@ def find_by_profile_name(db: Session, profile_name: str) -> Printer | None:
     sliced under that profile name — so renaming a printer here doesn't
     break matching for files still sliced under its old name, and a printer
     picked by hand for a file keeps being matched for that profile later.
+    Failing that too, the one printer in use with a printer profile called
+    that (or known by it): OrcaSlicer names only the preset, and a printer
+    made another's profile (printer_to_profile) leaves its name there.
     """
     printer = find_by_name(db, profile_name)
     if printer is not None:
         return printer
-    return db.scalar(
+    printer = db.scalar(
         select(Printer)
         .join(Bundle, Bundle.printer_id == Printer.id)
         .join(BundleVersion, BundleVersion.bundle_id == Bundle.id)
@@ -104,6 +107,16 @@ def find_by_profile_name(db: Session, profile_name: str) -> Printer | None:
         .order_by(BundleVersion.uploaded_at.desc())
         .limit(1)
     )
+    if printer is not None:
+        return printer
+    known = db.scalars(
+        select(SubPrinter.printer_id)
+        .join(Printer, Printer.id == SubPrinter.printer_id)
+        .outerjoin(SubPrinterAlias, SubPrinterAlias.sub_printer_id == SubPrinter.id)
+        .where(or_(SubPrinter.name == profile_name, SubPrinterAlias.name == profile_name), Printer.decommissioned.is_(False))
+        .distinct()
+    ).all()
+    return db.get(Printer, known[0]) if len(known) == 1 else None  # two printers with that profile: it could be either
 
 
 def ensure_connection(printer: Printer) -> PrinterConnection:

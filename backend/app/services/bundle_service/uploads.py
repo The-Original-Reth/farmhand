@@ -19,7 +19,7 @@ from ...models import Bundle, BundleSourceModel, BundleVersion, Printer, SourceM
 from ...parsers import parse_3mf
 from .marks import star_newest_if_none
 from .queries import require_bundle
-from .versions import enforce_rolling_window, check_gcode_name, check_gcode_printer, known_profiles, wrong_printer
+from .versions import enforce_rolling_window, check_gcode_name, check_gcode_printer, fits_printer, wrong_printer
 
 
 def _parse_upload_to_tempfile(threemf_file_obj) -> tuple[str, "object"]:
@@ -140,7 +140,7 @@ def create_bundle(
         if gcode_file_obj is not None:
             # the G-code goes with this 3MF: sliced for the same printer as it, or for the printer picked for it
             allowed = {printer.name} | ({parsed.printer_profile_name} if parsed.printer_profile_name else set())
-            check_gcode_printer(gcode_file_obj, gcode_filename, allowed, printer.name)
+            check_gcode_printer(gcode_file_obj, gcode_filename, allowed.__contains__, printer.name)
 
         models = list(db.scalars(select(SourceModel).where(SourceModel.id.in_(source_model_ids))))
         if len(models) != len(source_model_ids):
@@ -196,13 +196,12 @@ def add_bundle_version(
 
     with _spooled_3mf(threemf_file_obj) as (tmp_path, parsed):
         # The printer may have been renamed since this bundle was created, so
-        # accept its current name OR any profile name this bundle's earlier
-        # versions were sliced under.
-        known_profile_names = known_profiles(bundle)
-        if parsed.printer_profile_name and parsed.printer_profile_name not in known_profile_names:
+        # accept its current name, any profile name this bundle's earlier
+        # versions were sliced under, or another that means the same printer.
+        if parsed.printer_profile_name and not fits_printer(db, bundle, parsed.printer_profile_name):
             raise ValueError(wrong_printer("3MF", parsed.printer_profile_name, bundle.printer.name))
         if gcode_file_obj is not None:
-            check_gcode_printer(gcode_file_obj, gcode_filename, known_profile_names, bundle.printer.name)
+            check_gcode_printer(gcode_file_obj, gcode_filename, lambda name: fits_printer(db, bundle, name), bundle.printer.name)
 
         next_version = (bundle.latest_version.version + 1) if bundle.latest_version else 1
 

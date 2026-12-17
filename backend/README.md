@@ -174,6 +174,8 @@ Postgres instance running.
 | PATCH | `/printers/{id}` | Edit a printer — partial update (only fields present are changed; `null` clears an IP/type). Renaming is safe: see "Renaming a printer" below. `status_from`: a Prusa printer connected through that plugin (one of `/printers/status-reporters`): its status from the plugin's reports and its prints handed to the plugin, its PrusaLink only read for each printed file's filament price; or `""` for its own PrusaLink again (**409** for a printer not on PrusaLink, or a plugin that can't report). `camera_network`: `"wired"` or `"wireless"`, the IP its cameras are reached at (the Camera switch), or `""` for the default (**409** when it has no IP of that kind); the printer then shows `camera_network` (what the switch shows) and `camera_network_choice` (null: not chosen) |
 | GET | `/printers/status-reporters` | The plugins a Prusa printer can take its status from instead of its PrusaLink: `[{id, name}]`, those installed, switched on and granted `printers:report` (the Prusa Connect plugin) |
 | DELETE | `/printers/{id}?confirm=true` | Delete a decommissioned printer with its print history, notes, connection, printer profiles, parts, maintenance and the list of its config backups (their files stay on the NAS). 409 while it's active or still has 3MF files (the message says which) |
+| GET | `/printers/{id}/as-profile-of/{target_id}` | What making this printer a printer profile of another would do, a plain line each: `{printer, target, moves, lost, blockers}`. With `blockers` it can't be done. Changes nothing |
+| POST | `/printers/{id}/as-profile-of/{target_id}?confirm=true` | Make a printer that's really a preset of another a printer profile of it: its 3MFs, printer profiles, notes and places in projects go to that printer, then it's deleted, in one transaction. See "A printer that's really a preset" below. **409** with the reasons when something is in the way. Answers the other printer |
 | PUT | `/printers/{id}/notes` | Save the printer's notes. Send the `base_revision` the text was based on; if someone saved since, answers **409** with their current notes and changes nothing (same rules as a model's notes, shared code in `app/notes.py`) |
 | GET | `/printers/{id}/bundles` | 3MF bundles locked to a printer |
 | GET | `/printers/{id}/progress` | How far along the print running now is, for Monitor's cameras: `{state: "printing" \| "paused" \| null, progress: 0-100 \| null, file, error}`, from Klipper or PrusaLink. Never fails: `error` says why the printer couldn't be asked |
@@ -312,9 +314,27 @@ is matched to a printer by name. Renaming is safe because matching falls back
 to profile names the printer has already received files under
 (`printer_service.find_by_profile_name`), and the locked-printer check on
 "Update" accepts the printer's current name *or* any profile name that bundle's
-earlier versions were sliced under. The flip side: picking an existing printer
+earlier versions were sliced under, or any other that finds the same printer. The flip side: picking an existing printer
 by hand for a file whose profile name doesn't match it also teaches the match —
-later files with that profile name will find that printer.
+later files with that profile name will find that printer. Last, a name that only
+one printer in use has as a printer profile (or an old name of one) finds that printer.
+
+## A printer that's really a preset
+
+OrcaSlicer names only the preset in a 3MF, so one from someone else's preset
+("Snapmaker U1 (0.4 nozzle) - MattMires") can end up as a printer beside the real one.
+`POST /printers/{id}/as-profile-of/{target_id}` (`app/services/printer_to_profile.py`) puts that right:
+
+- Its 3MFs and printer profiles go to the other printer. Versions, dates, stars, notes and which profile each
+  version was sliced with stay, and no file moves. The record beside each 3MF is written again.
+- With no printer profiles it becomes one, named after it, with its 3MF versions that have none linked to it.
+- A printer profile the other printer already has (by name, or by a name it was known by) is joined to it: the 3MFs
+  go to that one, and its parts are taken over when nothing was written down there. Different parts on both: refused.
+- The other printer's default printer profile stays as it is. Projects use the other printer instead, and the
+  notes are added below that printer's.
+- Its name is remembered on its printer profile, so later 3MFs sliced for it find the other printer.
+- Refused when it has a print history, power meter readings, maintenance or config backups: those belong to a
+  real machine. An address, connection or camera is only warned about, and goes with it.
 
 ## Deleting
 
