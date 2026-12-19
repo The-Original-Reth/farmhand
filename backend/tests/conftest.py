@@ -207,10 +207,14 @@ def nas(tmp_path, monkeypatch):
     monkeypatch.setattr(mounts, "is_mounted", fake.is_mounted)
     monkeypatch.setattr(storage.locations, "_is_mount", fake.is_mounted)
     monkeypatch.setattr(mounts, "mount_capability", lambda *a, **k: {"ok": True, "smb": True, "nfs": True, "message": None, "smb_message": None, "nfs_message": None})
+    from app.services import network_shares_service
+
     mounts._errors.clear()
+    network_shares_service._auth_retries.clear()
     yield fake
     storage.reset()
     mounts._errors.clear()
+    network_shares_service._auth_retries.clear()
 
 
 @pytest.fixture()

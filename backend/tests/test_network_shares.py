@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from app import mounts
-from app.models import NetworkShare, SourceFileType
+from app.models import NetworkShare, NetworkShareLogin, SourceFileType
 from app.mounts import MountError
 from app.services import network_shares_service as shares
 from app.services import source_model_service
@@ -194,7 +194,8 @@ def test_a_nas_that_is_switched_on_later_is_picked_up_automatically(db_session, 
 
 
 def test_a_wrong_password_is_not_retried_automatically(db_session, nas):
-    """Repeated bad logins can lock a NAS account, and retrying can't fix a wrong password anyway."""
+    """Repeated bad logins can lock a NAS account, and retrying can't fix a wrong password anyway: not on the
+    supervisor's next checks (a login that has worked before is tried again only minutes later, tests below)."""
     out = shares.create_share(db_session, SMB)
     nas.mounted.clear()
     nas.fail_with = MountError("wrong username or password", "auth")
@@ -210,6 +211,149 @@ def test_a_wrong_password_is_not_retried_automatically(db_session, nas):
     assert nas.is_mounted(out["mount_point"])
     assert shares.list_shares(db_session)["shares"][0]["error"] is None
 
+
+
+# ------------------------------------------------------------------ a NAS that refuses a good login while it starts
+
+
+@pytest.fixture()
+def clock(monkeypatch):
+    """The retry clock, moved on by hand (minutes)."""
+    class Clock:
+        now = 1000.0
+
+        def wait(self, minutes):
+            self.now += minutes * 60
+
+    fake = Clock()
+    monkeypatch.setattr(shares, "_clock", lambda: fake.now)
+    shares._auth_retries.clear()
+    yield fake
+    shares._auth_retries.clear()
+
+
+def _restarted_and_refused(db_session, nas):
+    """A share that connected, then the NAS restarted and refuses the login: the first attempt is refused."""
+    out = shares.create_share(db_session, SMB)
+    nas.mounted.clear()
+    nas.fail_with = MountError("The NAS refused the connection: wrong username or password.", "auth")
+    shares.ensure_mounted(db_session)
+    return out
+
+
+def test_a_proven_login_refused_while_the_nas_starts_is_retried_slowly_and_connects(db_session, nas, clock):
+    out = _restarted_and_refused(db_session, nas)
+    attempts = len(nas.mount_calls)
+    listed = shares.list_shares(db_session)["shares"][0]
+    assert listed["error_kind"] == "auth" and "try again by itself in 2 minutes" in listed["error"]
+
+    clock.wait(1)  # not yet due: the supervisor's 30 s checks don't hammer the NAS
+    shares.ensure_mounted(db_session)
+    assert len(nas.mount_calls) == attempts
+
+    clock.wait(1)
+    shares.ensure_mounted(db_session)  # due, still refused
+    assert len(nas.mount_calls) == attempts + 1
+    assert "in 5 minutes" in shares.list_shares(db_session)["shares"][0]["error"]
+
+    nas.fail_with = None  # the NAS has loaded its accounts
+    clock.wait(5)
+    shares.ensure_mounted(db_session)
+    listed = shares.list_shares(db_session)["shares"][0]
+    assert listed["mounted"] and listed["error"] is None
+    assert nas.is_mounted(out["mount_point"])
+    assert not shares._auth_retries
+
+
+def test_a_login_that_stays_refused_is_tried_a_few_times_then_left_for_reconnect(db_session, nas, clock):
+    out = _restarted_and_refused(db_session, nas)
+    first = len(nas.mount_calls)
+
+    for wait in shares.AUTH_RETRY_WAITS_MINUTES:
+        clock.wait(wait)
+        shares.ensure_mounted(db_session)
+    retries = len(nas.mount_calls) - first
+    assert retries == len(shares.AUTH_RETRY_WAITS_MINUTES)
+    assert "has stopped" in shares.list_shares(db_session)["shares"][0]["error"]
+
+    for _ in range(10):  # however long it waits, no more tries
+        clock.wait(120)
+        shares.ensure_mounted(db_session)
+    assert len(nas.mount_calls) - first == retries
+
+    nas.fail_with = None
+    shares.reconnect_share(db_session, out["id"])  # Reconnect still works
+    assert shares.list_shares(db_session)["shares"][0]["mounted"]
+
+
+def test_the_tries_never_come_closer_than_4_in_30_minutes():
+    times, at = [0], 0
+    for wait in shares.AUTH_RETRY_WAITS_MINUTES:
+        at += wait
+        times.append(at)
+    assert max(sum(1 for t in times if start <= t < start + 30) for start in times) <= 4
+
+
+def test_a_login_that_has_never_worked_is_not_retried(db_session, nas, clock):
+    out = shares.create_share(db_session, SMB)
+    db_session.query(NetworkShareLogin).delete()  # as if it had never connected with this login
+    db_session.commit()
+    nas.mounted.clear()
+    nas.fail_with = MountError("wrong username or password", "auth")
+    shares.ensure_mounted(db_session)
+    attempts = len(nas.mount_calls)
+    assert "try again" not in shares.list_shares(db_session)["shares"][0]["error"]
+
+    nas.fail_with = None
+    for _ in range(10):
+        clock.wait(60)
+        shares.ensure_mounted(db_session)
+    assert len(nas.mount_calls) == attempts
+    assert not nas.is_mounted(out["mount_point"])
+
+
+def test_a_restored_share_waiting_for_its_password_is_not_retried(db_session, nas, clock):
+    shares.restore_share(db_session, dict(SMB, password=None))
+    for _ in range(10):
+        clock.wait(60)
+        shares.ensure_mounted(db_session)
+    assert nas.mount_calls == []
+
+
+def test_a_login_edited_since_it_worked_is_not_retried(db_session, nas, clock):
+    out = shares.create_share(db_session, SMB)
+    row = db_session.get(NetworkShare, out["id"])
+    row.password = "changed elsewhere"  # the saved login is no longer the one that worked
+    db_session.commit()
+    nas.mounted.clear()
+    nas.fail_with = MountError("wrong username or password", "auth")
+    shares.ensure_mounted(db_session)
+    attempts = len(nas.mount_calls)
+
+    for _ in range(10):
+        clock.wait(60)
+        shares.ensure_mounted(db_session)
+    assert len(nas.mount_calls) == attempts
+
+
+def test_a_share_already_connected_counts_as_a_proven_login(db_session, nas, clock):
+    """Shares saved before logins were remembered: being connected proves the login once the supervisor sees it."""
+    out = shares.create_share(db_session, SMB)
+    db_session.query(NetworkShareLogin).delete()
+    db_session.commit()
+    shares.ensure_mounted(db_session)  # it is mounted
+    assert db_session.get(NetworkShareLogin, out["id"]) is not None
+
+    nas.mounted.clear()
+    nas.fail_with = MountError("wrong username or password", "auth")
+    shares.ensure_mounted(db_session)
+    assert "try again by itself" in shares.list_shares(db_session)["shares"][0]["error"]
+
+
+def test_removing_a_share_forgets_its_login(db_session, nas):
+    out = shares.create_share(db_session, SMB)
+    shares.delete_share(db_session, out["id"])
+    assert db_session.get(NetworkShareLogin, out["id"]) is None
 
 def test_a_nas_folder_is_found_in_the_share_that_reaches_it():
     from app.models import NetworkShare

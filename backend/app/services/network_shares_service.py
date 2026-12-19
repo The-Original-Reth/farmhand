@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
+import time
 from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import mounts, storage
-from ..models import NetworkShare
+from ..models import NetworkShare, NetworkShareLogin
 from ..mounts import MountError, ShareSpec
+from ..timeutil import utc_now
 from .storage_settings_service import count_project_files, count_version_files
 
 log = logging.getLogger("farmhand.shares")
@@ -17,6 +21,18 @@ log = logging.getLogger("farmhand.shares")
 # Errors where trying again by itself can't help — and where repeated attempts with a wrong
 # password could get the NAS account locked out. The person fixes it, then presses Reconnect.
 _NO_AUTO_RETRY = ("auth", "privilege", "unsupported")
+
+# The exception: a login refused although this same saved login has connected before. A NAS that is still starting
+# (after a power cut, say) can refuse a good login for a while, before its accounts are loaded, and then nothing
+# brought the share back until someone pressed Reconnect. So such a refusal is tried again by itself, after these
+# waits (minutes), and then no more: 7 tries in all over about 2¼ hours, never more than 4 in any 30 minutes, which
+# stays under the lockout thresholds NAS and Windows accounts commonly use (5 or more failures in 30 minutes) even if
+# the password really was changed on the NAS. A login that has never worked here is still never retried.
+AUTH_RETRY_WAITS_MINUTES = (2, 5, 10, 20, 40, 60)
+
+# share id -> (automatic retries done after the last refusal, when the next is due on _clock(); None: stopped)
+_auth_retries: dict[int, tuple[int, float | None]] = {}
+_clock = time.monotonic
 
 
 class ShareNotFound(ValueError):
@@ -134,6 +150,7 @@ def create_share(db: Session, data: dict) -> dict:
         _unmount_quietly(mount_point)
         raise
     mounts.clear_error(row.id)
+    _note_login_worked(db, row, spec)
     return share_out(db, row)
 
 
@@ -200,13 +217,14 @@ def update_share(db: Session, share_id: int, changes: dict) -> dict:
     row.server, row.share, row.username = spec.server, spec.share, spec.username
     row.password, row.domain, row.version = spec.password, spec.domain, spec.version
     db.commit()
-    _mount_noting_errors(row, spec, mount_point)
+    _auth_retries.pop(row.id, None)
+    _mount_noting_errors(db, row, spec, mount_point)
     return share_out(db, row)
 
 
 def reconnect_share(db: Session, share_id: int) -> dict:
     row = _get(db, share_id)
-    _mount_noting_errors(row, _spec(row), mounts.mount_point_for(row.name))
+    _mount_noting_errors(db, row, _spec(row), mounts.mount_point_for(row.name))
     return share_out(db, row)
 
 
@@ -236,19 +254,74 @@ def reconnect_holding(db: Session, path: str | os.PathLike) -> list[str]:
         if mounts.is_mounted(mount_point) and not _answers(mount_point):
             _unmount_quietly(mount_point, lazy=True)
             log.info("Network share %r stopped answering: disconnected to connect it again", row.name)
-        _mount_noting_errors(row, _spec(row), mount_point)
+        _mount_noting_errors(db, row, _spec(row), mount_point)
         names.append(row.name)
     return names
 
 
-def _mount_noting_errors(row: NetworkShare, spec: ShareSpec, mount_point: Path) -> None:
-    """Mount a saved share. Why it failed is kept for the page to show (and raised); a success clears that."""
+def _fingerprint(spec: ShareSpec) -> str:
+    """Stands for a share's address and login: changes when any of them is edited; the password can't be read back."""
+    fields = [spec.protocol, spec.server, spec.share, spec.username, spec.password, spec.domain, spec.version]
+    return hashlib.sha256(json.dumps(fields).encode("utf-8")).hexdigest()
+
+
+def _note_login_worked(db: Session, row: NetworkShare, spec: ShareSpec) -> None:
+    """This saved login connected: remembered, so a later refusal of it is retried (see AUTH_RETRY_WAITS_MINUTES)."""
+    _auth_retries.pop(row.id, None)
+    fingerprint = _fingerprint(spec)
+    known = db.get(NetworkShareLogin, row.id)
+    if known is not None and known.fingerprint == fingerprint:
+        return
+    if known is None:
+        db.add(NetworkShareLogin(share_id=row.id, fingerprint=fingerprint))
+    else:
+        known.fingerprint, known.worked_at = fingerprint, utc_now()
+    db.commit()
+
+
+def _login_has_worked(db: Session, row: NetworkShare) -> bool:
+    """The share's saved login, as it is now (not edited since), has connected before."""
+    known = db.get(NetworkShareLogin, row.id)
+    return known is not None and known.fingerprint == _fingerprint(_spec(row))
+
+
+def _auth_retry_due(db: Session, row: NetworkShare) -> bool:
+    state = _auth_retries.get(row.id)
+    return (state is not None and state[1] is not None and _clock() >= state[1]
+            and _login_has_worked(db, row))
+
+
+def _refused_message(db: Session, row: NetworkShare, message: str, retry: bool) -> str:
+    """
+    A refused login: plan the next automatic try when the login has worked before (and say so), or say that the tries
+    have stopped. retry: this refusal answered one of those automatic tries; otherwise (the first refusal, or
+    Reconnect pressed) a fresh series of tries starts.
+    """
+    if not _login_has_worked(db, row):
+        _auth_retries.pop(row.id, None)
+        return message
+    done = _auth_retries[row.id][0] + 1 if retry and row.id in _auth_retries else 0
+    if done >= len(AUTH_RETRY_WAITS_MINUTES):
+        _auth_retries[row.id] = (done, None)
+        return (f"{message} Farmhand tried again by itself {done} times and has stopped, so the NAS account isn't "
+                "locked out. Check the login on the NAS, then press Reconnect.")
+    _auth_retries[row.id] = (done, _clock() + AUTH_RETRY_WAITS_MINUTES[done] * 60)
+    return (f"{message} This login has worked before (the NAS may still be starting), so Farmhand will try again "
+            f"by itself in {AUTH_RETRY_WAITS_MINUTES[done]} minutes. Or press Reconnect.")
+
+
+def _mount_noting_errors(db: Session, row: NetworkShare, spec: ShareSpec, mount_point: Path,
+                         retry: bool = False) -> None:
+    """Mount a saved share. Why it failed is kept for the page to show (and raised); a success clears that and
+    remembers that this login works. retry: an automatic retry of a refused login (ensure_mounted)."""
     try:
         mounts.mount(spec, mount_point)
     except MountError as e:
-        mounts.set_error(row.id, e.kind, str(e))
+        message = _refused_message(db, row, str(e), retry) if e.kind == "auth" else str(e)
+        mounts.set_error(row.id, e.kind, message)
         raise
     mounts.clear_error(row.id)
+    _note_login_worked(db, row, spec)
 
 
 def delete_share(db: Session, share_id: int) -> None:
@@ -265,9 +338,13 @@ def delete_share(db: Session, share_id: int) -> None:
         )
 
     mounts.unmount(mount_point)  # MountError("busy") if something is using it
+    known = db.get(NetworkShareLogin, share_id)
+    if known is not None:
+        db.delete(known)
     db.delete(row)
     db.commit()
     mounts.clear_error(share_id)
+    _auth_retries.pop(share_id, None)
     _rmdir_quietly(mount_point)
 
 
@@ -275,18 +352,21 @@ def ensure_mounted(db: Session) -> None:
     """
     Make sure every saved share is mounted. Called at startup and then regularly, which is what
     brings shares back after a restart (mounts don't survive one) or when the NAS is switched
-    on later than this computer.
+    on later than this computer. A refused login is tried again only when it has worked before, slowly and a few
+    times (AUTH_RETRY_WAITS_MINUTES); other failures that retrying can't fix are left for Reconnect.
     """
-    for row in db.scalars(select(NetworkShare)):
+    for row in list(db.scalars(select(NetworkShare))):
         mount_point = mounts.mount_point_for(row.name)
         if mounts.is_mounted(mount_point):
             mounts.clear_error(row.id)
+            _note_login_worked(db, row, _spec(row))  # shares connected before this was kept count as proven too
             continue
         err = mounts.get_error(row.id)
-        if err and err[0] in _NO_AUTO_RETRY:
+        retry = bool(err) and err[0] == "auth" and _auth_retry_due(db, row)
+        if err and err[0] in _NO_AUTO_RETRY and not retry:
             continue
         try:
-            _mount_noting_errors(row, _spec(row), mount_point)
+            _mount_noting_errors(db, row, _spec(row), mount_point, retry=retry)
             log.info("Mounted network share %r at %s", row.name, mount_point)
         except MountError as e:
             log.warning("Couldn't mount network share %r: %s", row.name, e)
