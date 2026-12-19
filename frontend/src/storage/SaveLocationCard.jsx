@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, FolderOpen } from "lucide-react";
+import { ChevronDown, FolderOpen, RefreshCw } from "lucide-react";
 import { c, fs, ui } from "../theme.js";
 import { errorText, getSaveLocation, reconnectShare, setSaveLocation } from "../api.js";
 import { panelBox, primaryButton, uiText } from "../styles.js";
@@ -27,7 +27,8 @@ const looksNfs = (address) => /^nfs:\/\//i.test(address.trim()) || /^[^/\\]+:\//
 // The save location: the one place on the NAS everything goes, typed as its address with its login. Farmhand connects
 // to it and uses (or makes) a folder inside it for each kind of file, each listed with its own Change… (onChangeFolder(key):
 // that folder alone moved somewhere else; `refresh` going up reads the list again). Its Advanced fold has the network share's own
-// settings (how it's connected, Reconnect, the workgroup and the SMB / NFS version). Then Save all / Load all settings.
+// settings (how it's connected, Reconnect, the workgroup and the SMB / NFS version); when the share isn't connected, why
+// and Reconnect are shown at the top as well, not only in there. Then Save all / Load all settings.
 // shares: the connected shares (the first one fills the address in until a location is saved). copy: useSettingsCopy.
 // onSaved(result): the folders changed (the page reloads; result.configChoice asks about settings already there).
 // onSlow(message or null): whether its answer was "The NAS is slow to answer…" (StorageSection says so, once for the page)
@@ -144,6 +145,20 @@ export function SaveLocationCard({ shares, copy, onSaved, onChangeFolder, refres
         The one place on your NAS where Farmhand keeps everything. Type its address and login: Farmhand connects to it, and
         uses a folder inside it for each kind of file, making the ones that aren't there yet.
       </div>
+      {share && share.mounted === false && (
+        <div
+          data-testid="save-location-not-connected"
+          style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", border: `1px solid ${c.amber}`, background: c.amberDim, borderRadius: 4, padding: "8px 12px", marginBottom: 12 }}
+        >
+          <span style={uiText(12, c.amber, { lineHeight: 1.5, flex: "1 1 260px" })}>
+            {`Not connected${share.error ? `: ${share.error}` : "."}`}
+          </span>
+          <button data-testid="save-location-reconnect-now" onClick={reconnect} disabled={reconnecting} style={{ ...btn, display: "flex", alignItems: "center", gap: 6 }}>
+            <RefreshCw size={12} />
+            {reconnecting ? "Reconnecting…" : "Reconnect"}
+          </button>
+        </div>
+      )}
       {cannotMount && (
         <div data-testid="capability-warning" style={uiText(12, c.amber, { lineHeight: 1.6, border: `1px solid ${c.amber}`, background: c.amberDim, borderRadius: 4, padding: "10px 12px", marginBottom: 12 })}>
           {capability.message}

@@ -111,8 +111,8 @@ The first things to do, in this order. Everything is done in the web page; there
    **Load all settings** (see "Where settings and records are kept"). If farmhand-configs already holds saved
    settings when you set the save location, Farmhand asks whether to load them or replace them.
 
-   The card's own **Advanced** has the network share's settings: whether it's connected (and why not), **Reconnect**,
-   the domain or workgroup, and the SMB or NFS version. Under **Use this location** each folder is listed as people
+   When the share isn't connected, the card says why at the top, with a **Reconnect** button. The card's own
+   **Advanced** has the network share's settings: whether it's connected (and why not), **Reconnect**, the domain or workgroup, and the SMB or NFS version. Under **Use this location** each folder is listed as people
    reach it on the network (`\\server\share\folder`, ready to paste into File Explorer; point at it for the path inside
    Farmhand's container), with its own **Change…**, for a farm that keeps one of them somewhere else.
 3. **Printers › Add printer**, for each printer: its name, its IP, and how Farmhand reaches it:
@@ -1226,8 +1226,11 @@ inside it) and sets every folder.
 Farmhand remembers its shares and **re-mounts them after every restart**, and
 checks every 30 seconds — so a NAS that was switched on a little after the
 computer is picked up on its own. A share shows as *not connected*, with the
-reason, until it is; **Reconnect** (under the Save location card's Advanced) retries immediately. (A wrong password is the
-one thing it won't keep retrying by itself, so it can't lock the NAS account.)
+reason, until it is; **Reconnect** (at the top of the Save location card) retries immediately. A refused login is
+treated carefully, so it can't lock the NAS account: if that same saved login has connected before (a NAS that is still
+starting after a power cut can refuse a good login for a while), Farmhand tries again by itself after 2, 5, 10, 20, 40
+and 60 minutes, then stops and leaves it for Reconnect; a login that has never worked, or was edited since it last did,
+isn't retried at all.
 
 **A NAS that's slow to answer never freezes Settings.** Settings waits about two seconds for the NAS. If it hasn't
 answered by then, Settings says *The NAS is slow to answer* at the top, shows what Farmhand already knows (the share
