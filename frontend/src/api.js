@@ -6,6 +6,7 @@ export * from "./api/library.js";
 export * from "./api/projects.js";
 export * from "./api/farmCost.js";
 export * from "./api/stats.js";
+export * from "./api/reports.js";
 export * from "./api/storage.js";
 export * from "./api/settings.js";
 export * from "./api/plugins.js";

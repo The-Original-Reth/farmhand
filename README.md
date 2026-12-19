@@ -444,6 +444,9 @@ schedule (see "Stream control")
 **Statistics** — what the printers did, week by week or month by month: utilization, how prints ended, printing time,
 filament, and the most printed models and projects (see "Statistics")
 
+**Reports** — the farm over one month, one year or any dates: Statistics, Farm cost and Power side by side, by
+printer and by month, with a CSV to download (see "Reports")
+
 **Tools** — a list of websites you use around the farm, each opening in a new tab. **Add** puts a new one at the end
 (an address without `https://` gets it added); each line has **Edit** and **Delete** at its end, and its handle on
 the left drags it to another place. Each change is saved at once. The list is kept on the server
@@ -965,6 +968,28 @@ What it can't know, it says rather than guesses:
   once for each) and every project that uses it; a 3MF kept only in a project counts for that project. The page says
   how many prints matched no 3MF, and how many matched one with no model or no project.
 - Retired printers aren't counted, as on Farm cost.
+
+## Reports
+
+**Reports** (in the sidebar, just above Settings) puts the Statistics, Farm cost and Power figures together for one
+stretch of time, in the browser's time zone: **Month** (arrows or a list, back five years), **Year** (back ten years)
+or **Dates** (any From and To, both counted, up to ten years). It records nothing new: each figure is worked out the
+way its own page works it out, for just those days.
+- Tiles: **prints started**, the share **completed** and **failed**, **printing time**, **utilization**, **filament**
+  and its cost, **electricity** and its cost, and the **total cost** (filament and electricity).
+- **By printer**: each printer's prints, completed and failed rates, printing time, utilization, filament and its
+  cost, electricity and its cost, and total cost, with the whole farm last.
+- **By month** (for a year, or dates across more than one month): the same for the whole farm, month by month; a month
+  the dates only partly cover counts just those days.
+- **Power**: each printer's whole-printer electricity (its power meter's rise, idle included) and its prints' own
+  energy, each with its cost at that month's price per kWh, and what's left between them (idle and between prints).
+- **Most printed models** and **projects** (the top 10), as on Statistics.
+- **Download CSV** saves the printer and month tables as a spreadsheet, named for the period
+  (`farmhand - report - nov 2026.csv`, `... - year 2026.csv`, `... - 2026-10-15 to 2026-11-20.csv`).
+
+As on the other pages, what isn't known is said rather than guessed: prints without a known weight or filament price,
+filament that's the slicer's estimate (**≈**), months with no price per kWh (set one on the Power page), and a power
+meter whose first reading falls in the period. Retired printers aren't counted.
 
 ## Appearance and settings
 

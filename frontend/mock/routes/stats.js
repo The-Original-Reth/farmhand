@@ -57,19 +57,20 @@ export function statsRoutes(ctx) {
     return kept ? { models: [], projects: [kept.id] } : null;
   };
 
-  on("GET", "/stats", (_p, _b, q) => {
-    const by = q.get("by") || "month";
-    if (!MAX[by]) throw new HttpError(422, 'Statistics are by "week" or by "month".');
-    const count = Number(q.get("periods") || 12);
-    if (!(count >= 1 && count <= MAX[by])) throw new HttpError(422, `Statistics cover 1 to ${MAX[by]} ${by}s.`);
-    const now = Date.now() / 1000;
-    const windows = periodsOf(by, count, now);
+  const zero = () => ({ printing: 0, ...Object.fromEntries(OUTCOMES.map((o) => [o, 0])) });
+  const figures = (row, seconds) => ({
+    ...Object.fromEntries(OUTCOMES.map((o) => [o, row[o]])),
+    printing_hours: Math.round((row.printing / 3600) * 100) / 100,
+    utilization: seconds > 0 ? Math.round(Math.min(1, row.printing / seconds) * 10000) / 10000 : null,
+  });
+  const summed = (rows) => rows.reduce((t, r) => Object.fromEntries(Object.keys(t).map((k) => [k, t[k] + r[k]])), zero());
+
+  // The figures over `windows` ({ key, start, end, elapsed }, oldest first), as services/farm_stats.py adds them up:
+  // per[printer id][key] (printing seconds and outcomes), and the totals and most printed models and projects of the
+  // prints started in the periods `chosen` (a Set of keys)
+  const tally = (windows, chosen, now) => {
     const keys = windows.map((w) => w.key);
-    const period = q.get("period");
-    if (period && !keys.includes(period)) throw new HttpError(422, `${period} isn't one of the ${by}s shown.`);
-    const chosen = new Set(period ? [period] : keys);
     const elapsed = Object.fromEntries(windows.map((w) => [w.key, w.elapsed]));
-    const zero = () => ({ printing: 0, ...Object.fromEntries(OUTCOMES.map((o) => [o, 0])) });
     const printers = farm.printers.filter((p) => !p.decommissioned).sort((a, b) => a.name.localeCompare(b.name));
 
     const per = {};
@@ -91,12 +92,6 @@ export function statsRoutes(ctx) {
         if (chosen.has(w.key)) picked.push([p, j]);
       }
     }
-    const figures = (row, seconds) => ({
-      ...Object.fromEntries(OUTCOMES.map((o) => [o, row[o]])),
-      printing_hours: Math.round((row.printing / 3600) * 100) / 100,
-      utilization: seconds > 0 ? Math.round(Math.min(1, row.printing / seconds) * 10000) / 10000 : null,
-    });
-    const summed = (rows) => rows.reduce((t, r) => Object.fromEntries(Object.keys(t).map((k) => [k, t[k] + r[k]])), zero());
     const chosenSeconds = [...chosen].reduce((s, k) => s + elapsed[k], 0);
 
     const totals = { ...Object.fromEntries(OUTCOMES.map((o) => [o, 0])), prints: picked.length, filament_mm: 0, grams: 0, weighed: 0, unweighed: 0, estimated: 0, no_filament: 0, no_start: 0 };
@@ -147,6 +142,25 @@ export function statsRoutes(ctx) {
         .map(([id, r]) => ({ id: Number(id), name: nameOf(Number(id)), ...r, print_hours: Math.round(r.print_hours * 100) / 100, grams: r.grams == null ? null : Math.round(r.grams * 10) / 10 }))
         .sort((a, b) => b.prints - a.prints || b.completed - a.completed || a.name.localeCompare(b.name))
         .slice(0, TOP);
+    return {
+      printers, per, keys, elapsed, chosenSeconds, totals,
+      models: { top: ranked(modelRows, (id) => farm.models.find((m) => m.id === id)?.name || "?"), count: Object.keys(modelRows).length, unmatched, no_model: noModel },
+      projects: { top: ranked(projectRows, (id) => farm.projects.find((p) => p.id === id)?.name || "?"), count: Object.keys(projectRows).length, unmatched, no_project: noProject },
+    };
+  };
+
+  on("GET", "/stats", (_p, _b, q) => {
+    const by = q.get("by") || "month";
+    if (!MAX[by]) throw new HttpError(422, 'Statistics are by "week" or by "month".');
+    const count = Number(q.get("periods") || 12);
+    if (!(count >= 1 && count <= MAX[by])) throw new HttpError(422, `Statistics cover 1 to ${MAX[by]} ${by}s.`);
+    const now = Date.now() / 1000;
+    const windows = periodsOf(by, count, now);
+    const keys = windows.map((w) => w.key);
+    const period = q.get("period");
+    if (period && !keys.includes(period)) throw new HttpError(422, `${period} isn't one of the ${by}s shown.`);
+    const chosen = new Set(period ? [period] : keys);
+    const { printers, per, elapsed, chosenSeconds, totals, models, projects } = tally(windows, chosen, now);
     const iso = (s) => new Date(s * 1000).toISOString();
     return {
       by, period: period || null,
@@ -157,11 +171,9 @@ export function statsRoutes(ctx) {
         periods: keys.map((k) => ({ key: k, ...figures(per[p.id][k], elapsed[k]) })),
         total: figures(summed([...chosen].map((k) => per[p.id][k])), chosenSeconds),
       })),
-      totals,
-      models: { top: ranked(modelRows, (id) => farm.models.find((m) => m.id === id)?.name || "?"), count: Object.keys(modelRows).length, unmatched, no_model: noModel },
-      projects: { top: ranked(projectRows, (id) => farm.projects.find((p) => p.id === id)?.name || "?"), count: Object.keys(projectRows).length, unmatched, no_project: noProject },
+      totals, models, projects,
     };
   });
 
-  return {};
+  return { tally, figures, summed };
 }
