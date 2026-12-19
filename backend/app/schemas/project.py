@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import datetime as dt
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -103,6 +105,31 @@ class PartUpdate(BaseModel):
     have: int | None = None
     link: str | None = None
     note: str | None = None
+
+
+class StlToMove(BaseModel):
+    kind: Literal["model", "stl"]  # a model from Models the project uses, or one of its own STLs
+    id: int
+
+
+class StlMove(BaseModel):
+    """Several of a project's STLs to put in one sub-component ("Body/Fins"; blank or null: the project's top level)."""
+
+    items: list[StlToMove]
+    component: str | None = None
+
+
+class StlMoveEntry(BaseModel):
+    kind: str
+    id: int
+    name: str
+    reason: str | None = None  # a skipped one's: why it wasn't moved
+
+
+class StlMoveOut(BaseModel):
+    project: ProjectOut
+    moved: list[StlMoveEntry]
+    skipped: list[StlMoveEntry]
 
 
 class BomOut(BaseModel):

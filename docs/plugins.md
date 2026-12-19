@@ -1,11 +1,13 @@
 # Writing a Farmhand plugin
 
 A plugin is a program of your own that adds something to a print farm's Farmhand: a live stream, a dashboard, a
-notifier. Streaming to YouTube is itself a plugin, [FarmHand - YouTube Plugin](https://github.com/The-Original-Reth/farmhand-youtube-plugin), in a repository of its own: Farmhand has no
+notifier. Streaming to YouTube is itself a plugin, [FarmHand - YouTube Plugin](https://github.com/The-Original-Reth/farmhand-youtube-plugin), in a repository of its own, and so is streaming to Twitch, [farmhand-twitch-plugin](https://github.com/The-Original-Reth/farmhand-twitch-plugin): Farmhand has no
 Stream page of its own any more. It runs in **its own Docker container**, with its own storage, written in any language. It never touches
 Farmhand's database, files or other containers. It reads what it needs from Farmhand through the **plugin API**
-described here, using a token the operator gave it, and only what the operator allowed. A slicer plugin may also be
-allowed to file the 3MFs it slices and send its G-code to a printer, through Farmhand.
+described here, using a token the operator gave it, and only what the operator allowed. Prusa printers may also be
+connected through a plugin instead of their PrusaLink: it reports their status, and starts the prints Farmhand sends
+them. [`plugins/prusa-connect`](../plugins/prusa-connect/README.md) does that through the farm's Prusa Connect server.
+A slicer plugin may also be allowed to file the 3MFs it slices and send its G-code to a printer, through Farmhand.
 
 **Start from the example:** [`plugins/hello`](../plugins/hello/README.md) is a small, working plugin (each printer and
 its print's progress, updated live, in Farmhand's colours) with its Dockerfile, tests and instructions for making it
@@ -13,8 +15,8 @@ your own. It shows everything below in use: the manifest, the token and its refu
 Farmhand, and settings kept in the plugin's own volume.
 
 What's here (plugin API version 1): the manifest, adding a plugin on Farmhand's Plugins page, the token and
-permissions, the endpoints (and the few a slicer plugin may write through), the health check, and your plugin's page
-shown inside Farmhand, including files sent to it. Farmhand doesn't
+permissions, the endpoints (and the few a plugin may write through: a slicer's 3MF and G-code, a printer's status),
+the health check, and your plugin's page shown inside Farmhand, including files sent to it. Farmhand doesn't
 start or stop your container: the operator runs it (on Farmhand's machine or another one on the farm's network) the
 way your instructions say, and adds it to Farmhand by its address.
 
@@ -67,11 +69,14 @@ Put it in your image at `/farmhand-plugin.json`, and serve the same thing at `GE
 | `farmhand_api` | yes | The plugin API version you wrote it for: `"1"` (a string). A Farmhand that doesn't speak it won't install the plugin |
 | `port` | yes | The port your container listens on. A plugin added from its manifest alone (beside Farmhand, in Docker) is taken to be at `http://<id>:<port>` |
 | `author`, `homepage` | no | Shown to the operator |
-| `page` | no | A page in Farmhand's menu: `menu` (its label, up to 40 characters), `icon` (optional: `youtube`, `video`, `camera`, `chart`, `bell`, `dashboard` or `slicer`; a puzzle piece otherwise), `path` on your plugin (default `/`). See "Your page inside Farmhand" |
+| `page` | no | A page in Farmhand's menu: `menu` (its label, up to 40 characters), `icon` (optional: `youtube`, `video`, `camera`, `chart`, `bell`, `dashboard`, `twitch` or `slicer`; a puzzle piece otherwise), `path` on your plugin (default `/`). See "Your page inside Farmhand" |
 | `permissions` | no | What it needs to read (below). Ask only for what you use: the operator sees each one in plain words before saying yes |
-| `settings_page` | no | A path on your plugin shown on Farmhand's Settings page |
+| `settings_page` | no | Your plugin's settings, shown on Farmhand's Settings page under your plugin's name (below Farmhand's own): a path on your plugin, like `/settings` or `/?view=settings`. See "Your settings on Farmhand's Settings page" |
 | `send_files` | no | Files can be sent to the plugin from Farmhand: `{"label": "Slicer", "path": "/open", "kinds": ["stl", "obj", "3mf"]}`. Farmhand puts **Send to &lt;label&gt;** (up to 40 characters) on the models, 3MF versions and project files of those `kinds` (all three when left out), and opens your `page` at `path` with them. Needs a `page` and `library:read`. See "Files sent to your plugin" |
-| `health` | no | A path that answers 2xx while your plugin is well. Farmhand asks it every 30 seconds (`/manifest` when there's none) and shows the operator "running", "running, with a problem" (any other answer: send a short plain-words reason as text, like "Farmhand refused this plugin's token: make a new one on the Plugins page"; your page is still shown) or "not answering" (nothing answered: Farmhand shows that in place of your page). While it answers well, Farmhand also reads your `/manifest` again, so a new `name`, `version` or `page` shows without adding the plugin again; a manifest asking for a permission it didn't ask for before is not taken (the operator adds the plugin again to grant it) |
+| `health` | no | A path that answers 2xx while your plugin is well. Farmhand asks it every 30 seconds (`/manifest` when there's none) and shows the operator "running", "running, with a problem" (any other answer: send a short plain-words reason as text, like "Farmhand refused this plugin's token: make a new one on the Plugins page"; your page is still shown) or "not answering" (nothing answered: Farmhand shows that in place of your page). While it answers well, Farmhand also reads your `/manifest` again, so a new `name`, `version` or `page` shows without adding the plugin again; a manifest asking for a permission it didn't ask for before is kept aside: the Plugins page shows what it now asks for with **Allow**, which grants it (the token stays the same) and takes the new manifest; until then the plugin goes on with what it was given |
+| `print` | no | A plugin Prusa printers are connected through, which starts the prints Farmhand sends them: `{"path": "/farmhand/print"}`, the path Farmhand POSTs each print to. Needs `printers:print` in `permissions`. See `PUT /printers/{id}/status` and "Starting the prints Farmhand sends" |
+| `backup` | no | A plugin that keeps a copy of its own settings with Farmhand's: `{"restore": "/api/farmhand-backup/restore"}`, the path Farmhand POSTs to when the operator restores them. Needs `stream:backup` in `permissions`. See "Keeping a copy of your settings" |
+| `stream_control` | no | A stream plugin that Stream control starts and stops: `{"path": "/api/stream-control", "site": "YouTube"}` (`site`, up to 40 characters, is shown beside it), and optionally `"settings": "/?view=youtube-settings"`, a page of yours for that site's own settings, which Stream control opens in a window of its own from a "<site> settings" button. See "Stream control" |
 
 Farmhand checks the manifest when the plugin is installed, and says in plain words what's wrong with one it won't take.
 
@@ -81,16 +86,23 @@ Farmhand checks the manifest when the plugin is installed, and says in plain wor
 |---|---|---|
 | `printers:read` | see your printers: their names, how Farmhand reaches them and their addresses (never passwords or API keys) | `GET /printers` |
 | `cameras:read` | see your printers' cameras and the addresses to stream them from | `GET /cameras` |
-| `prints:read` | see what each printer is printing and how far along it is, and hear when a print starts, pauses or ends | `GET /printers/{id}/print`, `GET /events` |
+| `prints:read` | see what each printer is printing and how far along it is, and hear when a print starts, pauses or ends | `GET /printers/{id}/print`, `GET /events`, `GET /prints` |
 | `farm:read` | see Farmhand's colours and the farm's time zone | `GET /farm` |
+| `maintenance:read` | see your printers' 1500-hour service and maintenance reminders, and whether they're due | `GET /maintenance` |
 | `stream:migrate` | take, once, a copy of the Stream page set-up this Farmhand saved before Stream became a plugin: its settings and saved layouts, the stream key and the YouTube sign-in (Farmhand keeps its copy) | `GET /stream/migrate`, `POST /stream/migrate` |
+| `stream:read` | see the stream designed in Stream control (its layout, words, pictures and music) to send it to its site | `GET /stream/design`, `GET /stream/pictures/{name}`, `GET /stream/slideshows/{show}/pictures/{name}`, `GET /stream/music/{name}` |
+| `printers:report` | report what your Prusa printers are doing (their state, temperatures and prints), in place of Farmhand asking their PrusaLink, for the printers you connect through it | `PUT /printers/{id}/status` |
+| `printers:print` | start the prints you send from Farmhand to the Prusa printers you connect through it (it is handed each G-code to send on) | `GET /prints/{ticket}/file`, and the manifest's `print` path |
+| `stream:backup` | keep a copy of its own settings with Farmhand's (in the settings folder), the stream key and the sign-in included, so they can be given back to it if it's set up again | `PUT /backup`, `GET /backup`, and the manifest's `backup` restore path |
 | `library:read` | open the models, 3MFs and project files you send it from Farmhand (only those you send it) | `GET /library/files`, `GET /library/file` |
 | `library:write` | save the 3MFs it slices into Farmhand, next to the files they were sliced from: as a new 3MF or its next version, in Models or in the project the files came from, and a new project for a 3MF sliced from several models | `GET /library/sliced/plan`, `POST /library/sliced` |
 | `prints:send` | send the G-code it makes to one of your printers and start printing it (never while the printer is busy) | `POST /printers/{id}/print` |
 
-The operator grants some or all of the permissions the manifest asks for, never more. `library:write` and
-`prints:send` are the only ones that change anything, and only in the ways their words say; others are added one at a
-time, when a plugin needs one.
+The operator grants some or all of the permissions the manifest asks for, never more. `printers:report`,
+`printers:print`, `library:write` and `prints:send` are the only ones that change anything of Farmhand's, and only in
+the ways their words say (`printers:report` and `printers:print` only for the printers the operator connects through the
+plugin; `stream:backup` keeps only the plugin's own copy of its settings); others are added one at a time, when a plugin
+needs one.
 
 `stream:migrate` is only for a Stream plugin taking over from the Stream page older Farmhands had built in (like
 [FarmHand - YouTube Plugin](https://github.com/The-Original-Reth/farmhand-youtube-plugin)): ask for it only if that's what your plugin is. It hands over secrets
@@ -136,10 +148,11 @@ All under `/plugin-api/v1`. Every answer is a JSON object (so fields can be adde
 
 ### `GET /me` (any valid token)
 
-Which plugin the token is, and what it may read. A good first call, to check the token works.
+Which plugin the token is, and what it may read. A good first call, to check the token works. `boot` changes each
+time Farmhand starts, as on every event (see `GET /events`).
 
 ```json
-{ "plugin_id": "stream", "permissions": ["cameras:read", "printers:read", "prints:read"], "api_version": "1",
+{ "plugin_id": "stream", "permissions": ["cameras:read", "printers:read", "prints:read"], "api_version": "1", "boot": "3f9c2a71be04",
   "address": "http://192.168.10.215:8080" }
 ```
 
@@ -149,7 +162,9 @@ Farmhand in Docker): a plugin that opens its own page in a tab of its own can us
 ### `GET /printers` (`printers:read`)
 
 Every printer in service (retired ones are left out), by name. `connection_type` is `moonraker` (Klipper) or
-`prusalink` (Prusa). Addresses that don't apply to the printer's kind are `null`. Never an API key or password.
+`prusalink` (Prusa). `status_from` is the plugin (its id) a Prusa printer's status comes from, or `null` when Farmhand
+asks the printer itself (see `PUT /printers/{id}/status`). Addresses that don't apply to the printer's kind are `null`.
+Never an API key or password.
 `printer_profiles` are the slicer printer presets its 3MFs were sliced with (Farmhand's printer profiles, by name), and
 `default_printer_profile` the one the operator made its default (or `null`): a slicer can pick its own printer preset
 by them.
@@ -158,7 +173,7 @@ by them.
 {
   "printers": [
     {
-      "id": 1, "name": "VT 1190", "kind": "Voron Trident", "connection_type": "moonraker",
+      "id": 1, "name": "VT 1190", "kind": "Voron Trident", "connection_type": "moonraker", "status_from": null,
       "printer_profiles": ["VT 1190"], "default_printer_profile": null,
       "addresses": {
         "wired_ip": "10.0.6.21", "wireless_ip": "10.0.7.21",
@@ -167,7 +182,7 @@ by them.
       }
     },
     {
-      "id": 2, "name": "Core One", "kind": null, "connection_type": "prusalink",
+      "id": 2, "name": "Core One", "kind": null, "connection_type": "prusalink", "status_from": "prusa-connect",
       "printer_profiles": ["Prusa CORE One HF0.4 nozzle"], "default_printer_profile": "Prusa CORE One HF0.4 nozzle",
       "addresses": {
         "wired_ip": "10.0.6.30", "wireless_ip": null, "moonraker_url": null, "mainsail_url": null,
@@ -186,6 +201,9 @@ ffmpeg can read: `kind` is `mjpeg` or `rtsp`, `url` the address, and `ffmpeg_inp
 `ffmpeg_filters` turns the picture that way (add them to your filter graph). A camera that can't be streamed (one
 that only plays in a browser, over WebRTC) has `kind`, `url` and `ffmpeg_input` `null` and says why in `error`. A
 printer whose cameras couldn't be asked (it's off) has no cameras and says why in its own `error`.
+A camera Farmhand plays itself (a Buddy3D, or a Klipper printer's given by its RTSP address) is read from Farmhand's
+own go2rtc, `rtsp://<the address you reached Farmhand at>:8554/farmhand_<printer id>`, so the camera sends its video
+once however many plugins and pages show it.
 
 ```json
 {
@@ -218,6 +236,50 @@ printer whose cameras couldn't be asked (it's off) has no cameras and says why i
 }
 ```
 
+### `GET /prints?ended_since=<time>` (`prints:read`)
+
+The prints that ended at or after a time (ISO 8601, like `2026-12-06T08:00:00Z`; required), oldest first, at most 200:
+`more` is `true` when there are others, so ask again from the last one's `ended`. From Farmhand's own record of each
+printer's prints, which outlives restarts on either side: a Klipper printer's come in with its history sync (every 15
+minutes), a Prusa's as Farmhand sees them end. `job_id` is the same as on `print.finished`, and stays the print's own,
+so it's a good key for "already told about this one". `outcome` as on `print.finished`.
+
+```json
+{
+  "prints": [
+    { "printer_id": 1, "printer_name": "VT 1190", "job_id": "0034A1", "file": "Frog.gcode",
+      "started": "2026-12-06T06:01:48+00:00", "ended": "2026-12-06T08:02:35+00:00", "outcome": "completed" }
+  ],
+  "more": false
+}
+```
+
+### `GET /maintenance` (`maintenance:read`)
+
+Every printer in service: where its 1500-hour service stands, and its open maintenance reminders (the ones with a
+reminder that isn't done yet, as Mainsail keeps them for a Klipper printer and Farmhand for a Prusa). Kept five
+minutes: a Klipper printer's reminders are asked of its Moonraker. `service.state` is `waiting` (no print time synced
+yet), `off`, `ok` or `due`; a reminder's `state` is `ok` or `due`, `due` once any of its `checks` is reached
+(`kind` `filament` in m, `printtime` in h, or `date` in days; `used` against `limit`). A printer whose reminders couldn't
+be read says why in `error`, with `reminders` empty (its service is still there). A repeating reminder that's done comes
+back with a new `id` and `started_at`.
+
+```json
+{
+  "printers": [
+    {
+      "printer_id": 1, "printer_name": "VT 1190", "error": null,
+      "service": { "state": "due", "enabled": true, "interval_hours": 1500, "hours_since": 1502.4,
+                   "started_at": "2026-03-02T10:00:00+00:00" },
+      "reminders": [
+        { "id": "c3f2e4d6-0001", "name": "Lube rails", "state": "due", "started_at": "2026-11-18T15:45:06+00:00",
+          "checks": [{ "kind": "printtime", "used": 104.0, "limit": 100.0, "unit": "h", "due": true }] }
+      ]
+    }
+  ]
+}
+```
+
 ### `GET /printers/{id}/print` (`prints:read`)
 
 The print under way on one printer, as Mainsail or PrusaLink shows it. `state` is `printing`, `paused`, or `null`
@@ -240,7 +302,7 @@ up to a minute after the change. The first look at a printer only notes how it i
 | `print.started` | a print is under way that wasn't (or a different file is) |
 | `print.paused` | the print was paused (also right after `print.started` for one first seen paused) |
 | `print.resumed` | the paused print carries on |
-| `print.finished` | the print is no longer under way: it completed, or was cancelled. Ask the printer which, if it matters |
+| `print.finished` | the print is no longer under way. `outcome` says how it ended: `completed`, `cancelled`, `error` (Klipper shut down, the printer failed or lost power...), or `null` when it can't be told; `job_id` is the print's id in `GET /prints` (`null` when not known) |
 | `printer.unreachable` | the printer couldn't be asked (`error` says why). Not taken as its print ending |
 | `printer.reachable` | it answers again |
 
@@ -252,13 +314,114 @@ event: print.started
 data: {"id":7,"type":"print.started","at":"2026-11-11T14:02:11.120000+00:00","printer_id":1,"printer_name":"VT 1190","file":"Frog.gcode","progress":0.3}
 ```
 
-`print.*` events carry `file` and `progress` (`progress` is `null` on `print.finished`); `printer.*` events carry
-`error` (`null` on `printer.reachable`). The stream opens with a comment line (`: connected`), and another
+`print.*` events carry `file` and `progress` (`progress` is `null` on `print.finished`, which also carries `outcome`
+and `job_id`); `printer.*` events carry `error` (`null` on `printer.reachable`). Every event carries `boot`, which
+changes each time Farmhand starts (event ids then start again from 1). The stream opens with a comment line (`: connected`), and another
 (`: still here`) comes every 15 seconds while nothing happens, so you can tell the connection is alive: one silent for
-much longer than that has gone (time your reads out at 45 seconds or so). Events aren't kept: one that happens while
-you're not connected is missed, so after connecting, ask `GET /printers/{id}/print` for how things stand. Reconnect if
+much longer than that has gone (time your reads out at 45 seconds or so). **Catching up.** Farmhand keeps
+the last 500 events. Reconnect with the last id you heard, as `Last-Event-ID` (a browser's EventSource sends it by
+itself) or `?since=<id>`, and the ones after it come first, right after `: connected`. If some of them are no longer
+kept, a comment line says so (`: some events after the one you asked from are no longer kept...`). Events from before
+Farmhand restarted (a different `boot`) are gone: ask `GET /prints?ended_since=` for the prints that ended meanwhile,
+and `GET /printers/{id}/print` for how things stand. Reconnect if
 the connection drops (Farmhand restarting ends it). Events say when a print starts, pauses or ends, not how it creeps
 along: for progress, ask each printer's print now and then (every 20 seconds or so is plenty).
+
+### `PUT /printers/{id}/status` (`printers:report`)
+
+A Prusa printer's status, from the plugin it's connected through. The operator chooses that for each Prusa printer
+under **Connection** when adding or editing it, where each such plugin is a choice beside Mainsail and PrusaLink;
+`GET /printers` says which, in `status_from`. Any other printer is refused with 403, saying how it's connected now.
+
+Farmhand then answers from your reports wherever it would have asked the printer's PrusaLink: the printer's page,
+Monitor, `GET /printers/{id}/print`, `/events`, and the print history it records (a new `job.id` is a new print; a job
+that reaches `FINISHED`, `STOPPED` or `ERROR` has ended). Farmhand doesn't contact the printer's PrusaLink at all: a
+print sent to it goes to your plugin (`printers:print`, below), or isn't sent.
+Report every few seconds, also while nothing changes: a printer with no report for two minutes shows as unreachable,
+saying your plugin hasn't reported.
+
+In PrusaLink's own words (states `IDLE`, `BUSY`, `PRINTING`, `PAUSED`, `FINISHED`, `STOPPED`, `ERROR`, `ATTENTION`,
+`READY`); every field may be left out or `null`:
+
+```json
+{
+  "reachable": true, "error": null,
+  "state": "PRINTING",
+  "temps": { "temp_nozzle": 214.6, "target_nozzle": 215, "temp_bed": 60, "target_bed": 60 },
+  "printer_type": "COREONE", "firmware": "6.4.0",
+  "job": {
+    "id": 12, "state": "PRINTING", "file": "Frog keychain.bgcode", "path": "/usb/FROGKE~1.BGC",
+    "progress": 40, "time_printing": 1200, "time_remaining": 1800
+  },
+  "link": "http://192.168.10.93:8080/printers/0199a1b2-…",
+  "extras": {
+    "material": "PETG", "nozzle_diameter": 0.4, "nozzle_hardened": false, "nozzle_high_flow": false,
+    "temp_chamber": 29.4, "target_chamber": 0, "print_fan_rpm": 0, "heatbreak_fan_rpm": 8003,
+    "speed": 100, "flow": 100, "odometer_e": 236033,
+    "dialog": { "code": "13501", "title": "Filament runout", "text": "Insert filament, then press Retry." }
+  }
+}
+```
+
+`extras` is what you know beyond PrusaLink; every field may be left out. Farmhand shows them on the printer's page
+(`dialog` is a message on the printer's screen, `null` when there's none). `odometer_e` is the mm of filament the
+extruder has ever fed: for a print Farmhand sees start (within five minutes of it), it measures the print's filament as
+the odometer at the end less at the start, instead of estimating it from the slicer, and weighs it from the
+`material` loaded when neither its G-code nor its 3MF gives a density. The odometer is also the printer's lifetime
+filament (its "Filament used"), which filament maintenance reminders count. Prints recorded before keep their figures.
+
+**What your server keeps of each print** (optional; Prusa Connect's own record of its prints is where the Prusa
+Connect plugin takes them from). Leave out whatever you don't know:
+
+```json
+{
+  "job": {
+    "id": 506, "state": "PRINTING", "...": "as above",
+    "started": "2026-11-20T04:26:10Z", "print_id": "0199e3a4-5bb5-7aac-8a2c-9c3982e6373f",
+    "filament_used": 812.25,
+    "slicer": { "filament_mm": 2000, "filament_g": 6.1, "estimated_seconds": 3600, "material": "PLA" }
+  },
+  "recent_prints": [
+    { "print_id": "0199e3a4-0000-…", "id": 505, "file": "Frog keychain.bgcode", "path": "/usb/FROGKE~1.BGC",
+      "started": "2026-11-19T20:00:00Z", "ended": "2026-11-19T22:00:05Z", "outcome": "finished",
+      "progress": 100, "filament_used": 4321.5 }
+  ]
+}
+```
+
+- `job.started` (ISO 8601) is when the print started. Farmhand uses it as it is, ahead of working the start back from
+  `time_printing` (which leaves out pauses, and which a new print's first report may still carry over from the print
+  before it).
+- `job.print_id` is your server's id for the print, and the same print's `print_id` in `recent_prints` once it has ended.
+- `job.filament_used` is the filament (mm) the print has used so far, measured from its start. Farmhand takes it
+  ahead of its own odometer reading. Leave it out when the print's start wasn't measured.
+- `job.slicer` is what the slicer wrote into the printed file about the whole print. Farmhand uses its `filament_mm`
+  (times the progress) for a print nobody measured, ahead of the 3MF's estimate and the printed file's.
+- `recent_prints` (newest first, at most 20) are prints that have ended. Farmhand puts each one's start, end,
+  `outcome` (`finished`, `cancelled`, `failed` or `unknown`) and measured `filament_used` on its record of that print,
+  once. A print it has no record of is recorded then, when it started after a print whose `print_id` Farmhand already
+  has: so Farmhand catches up on prints that ran while it was down.
+
+`reachable: false` with an `error` in plain words says you can't hear from the printer now; Farmhand shows the error as
+the printer's. `link` is where the operator can see it (an "Open in <your plugin>" button on its page). `job.id` is a
+whole number (the printer's own job number); `progress` 0 to 100; times in seconds. The answer is
+`{"recorded": true, "error": null}`, or `recorded: false` with why.
+
+### Starting the prints Farmhand sends (`printers:print`)
+
+With `printers:print` and a `print` path in your manifest, a print the operator sends to a printer connected through
+your plugin is handed to you. Farmhand first checks the printer is ready from your latest report (else it says it's
+busy), then POSTs to `<your address><print path>`, and waits (up to ten minutes) for your answer:
+
+```json
+{ "ticket": "l3H0q…", "printer_id": 2, "file": "Frog keychain.bgcode", "size": 1048576 }
+```
+
+Fetch the G-code with `GET /plugin-api/v1/prints/{ticket}/file` and your token (it streams the bytes;
+`X-Farmhand-File` is the file's name, URL-encoded). A ticket works once, only for your plugin, and only while Farmhand
+is waiting for your answer, so a POST that didn't come from Farmhand fetches nothing. Then start the print and answer
+`200 {"sent": "usb/Frog keychain.bgcode"}`, where it went on the printer. To refuse, answer `409 {"detail": "…"}` when
+the printer isn't ready, or any other error status with a `detail` in plain words; Farmhand shows it to the operator.
 
 ### `GET /farm` (`farm:read`)
 
@@ -387,6 +550,92 @@ show it): Farmhand sends it to the printer and starts it, as its own **Send to**
 not ready), **422** for a file that isn't G-code or a `.bgcode` for a Klipper printer, **502** when the printer can't be
 reached (its own answer, translated).
 
+## Stream control
+
+**Stream control** is a plugin built into Farmhand (switched on or off on its Plugins page): the operator designs one
+stream there, and every stream plugin sends that one stream to its own site. A stream plugin takes part in two ways.
+
+**It reads the design** (`stream:read`). `GET /stream/design` answers `{"enabled": false}` while Stream control is
+switched off, or while the operator has left your plugin out of it (send your own layout, as before), or:
+
+```json
+{
+  "enabled": true,
+  "design": {
+    "cols": 2, "rows": 1,
+    "cells": [{ "camera": "3:Nozzle" }, { "background": "#1F3A5F", "image": "logo.png", "slideshow": null, "text": "Live", "...": "..." }],
+    "cameras": ["3:Nozzle"], "show_status": true, "layout": "grid", "seconds_all": 30, "seconds_each": 20,
+    "resolution": "720p", "border_color": "#000000", "background": "#000000", "font": "play", "color": "#FFFFFF",
+    "music": true, "music_volume": 50, "music_shuffle": true, "music_from": ["stream-control"], "delay": 60,
+    "holding": { "text": "Back in a minute", "image": null, "background": null, "color": null, "font": null },
+    "title": "The print farm, live", "description": "", "revision": 7, "saved_at": "2026-11-17T18:00:00Z"
+  },
+  "media": { "images": ["logo.png"], "slideshows": [{ "name": "Finished prints", "images": ["frog.jpg", "blank:1"] }], "music": ["beat.mp3"], "error": null,
+             "stamps": { "images/logo.png": "4113-1794970738232660700" } }
+}
+```
+
+The design is in the same shape as the YouTube and Twitch plugins' own stream settings (their `live_stream`
+settings and squares), so one of them can use it in place of its own. Cameras are `"printer id:camera name"`, as
+`GET /cameras` names them. Besides `camera`, a square has `background`, `image`, `slideshow`, `seconds`, `text`,
+`color`, `font`, `band`, `picture_box`, `text_box`, `captions`, `picture_boxes`, `layers` and `slide_layers`, as the
+plugins' own squares do. `music_from` is where the music comes from: `"stream-control"` (Stream control's own music
+folder) and/or stream plugins' ids (their tracks, passed on). A slideshow's `"blank:N"` is a blank screen, not a file. `revision` goes up by one each time
+the operator saves: ask every few seconds, and change the stream when it has. `media.stamps` gives each file's stamp (`{"images/logo.png": "<size>-<modified>", ...}`): fetch only the files that
+are new or whose stamp changed, not all of them each time. (Farmhand reads the folder again when the design is saved, a file is added or taken out through it, or Scan folder is pressed: a file replaced there by hand gets its new stamp then.) Fetch the files it names from
+`GET /stream/pictures/{name}`, `GET /stream/slideshows/{show}/pictures/{name}` and `GET /stream/music/{name}` (404
+while Stream control is off or when the file has gone). What only your site has (its stream key, sign-in, privacy or
+category) stays in your plugin.
+
+**Stream control's layout takes over.** While `GET /stream/design` answers `enabled: true` (Stream control is on and
+the operator has ticked your plugin under its Streams), send that design, not your own layout: keep your own saved
+(don't change or delete it), and go back to it as soon as the answer is `{"enabled": false}` (switched off, or your
+plugin unticked). While it's taken over, your page shows **"Controlled by Stream control"** where your layout editor
+is, in place of the editor (with a link or a word that the layout is changed in Farmhand's Stream control), and your
+`stream_control` status answers `"following": true`. What only your site has (stream key, sign-in, privacy,
+category) stays editable on your page.
+
+**Farmhand starts and stops it.** Put `stream_control` in your manifest with the path Farmhand calls, where your plugin
+runs:
+
+- `GET <path>`: how your stream is doing, `{"live": true, "following": true, "error": null, "watch_url": "https://..."}`.
+  `following`: you send Stream control's design (false: your own layout). `error`: why it isn't live when it should be,
+  in plain words.
+- `POST <path>/start` and `POST <path>/stop`: go live (with Stream control's design when it's on) or stop, answering the
+  same. A start that can't happen answers 4xx with `{"detail": "why, in plain words"}` (no stream key yet, say): the
+  operator sees it as it is.
+
+Stream control lists every added plugin with `stream_control`, asks each switched-on one every few seconds, and calls
+start and stop from its **Go live** and **Stop** buttons, **Go live everywhere**, **Stop all** and its schedule.
+
+**Clips (optional).** Stream control's **Clips** panel takes clips with a stream plugin brought into it through that
+plugin's own page API at `/api/clips` (as the YouTube and Twitch plugins have it): `GET` (`{seconds, least, most, held,
+sources: [{key, label}], recording, ended, folder: {path, shown_as, problem}, clips: [{name, size, made}]}`), `PUT
+{seconds}` (how long a clip is), `POST {source: "stream" | "printer id:camera name", seconds?, tz?}` (the stream's last
+stretch saved now, answering `{name, seconds, size}`; a camera's next stretch recorded in the background, answering
+`{recording: {source, label, until}}`) and `GET /api/clips/{name}` (the MP4). Refusals are 4xx with `{"detail": "why,
+in plain words"}`, shown as they are. A plugin without `/api/clips` (404) is shown as one that doesn't take clips.
+
+## Keeping a copy of your settings (`stream:backup`)
+
+A plugin whose own settings would be hard to set up again (a stream plugin's layouts, stream key and sign-in) can keep
+a copy of them with Farmhand's: Farmhand keeps the newest one, writes it to the settings folder beside
+`farmhand-config.json` (`plugin-backups/<id>.json`, read back by Load all settings on a new Farmhand), and gives it back
+when the operator presses **Restore settings…** on your card on the Plugins page. It's kept by your plugin's id, so
+removing your plugin and adding it again (with a new token) keeps it: that's when it's wanted.
+
+- `PUT /backup` with `{"format": 1, "saved_at": "<ISO time you made it>", "settings": {"<key>": "<text>", ...}}` (at
+  most 2 MB): kept in place of the last one; answers `{"saved_at": ...}`. **422** for anything else, **413** when too big.
+  Send it when your settings change (Farmhand keeps whatever you send, so only when they did). Leave out what changes
+  by itself or must never move to another machine (a "live now" flag, a NAS password).
+- `GET /backup`: your copy as you sent it (`{format, saved_at, settings}`), **404** while there's none.
+- Restoring: with `"backup": {"restore": "/api/farmhand-backup/restore"}` in your manifest, Farmhand POSTs
+  `{"saved_at": "..."}` there (nothing secret: anyone could send it). Fetch your copy with `GET /backup` and your token,
+  put it in place, and answer `200 {"restored": true, "saved_at": "...", "note": "when it takes effect, in plain words"}`;
+  or a 4xx with `{"detail": "why, in plain words"}`, shown to the operator as it is.
+
+What's in it is yours to choose; it's kept as text and never shown on the Plugins page.
+
 ## Versions
 
 - `/plugin-api/v1` stays as it is. It only ever **gains**: new endpoints, new fields in an answer, new event types,
@@ -428,6 +677,32 @@ script: `window.farmhand.theme` (`{mode, colors, font}`, or `null` until Farmhan
 `window.farmhand.onTheme(fn)` (called now and on every change; returns a function that stops it),
 `window.farmhand.inFarmhand`, and a `farmhand:theme` event on `document`.
 
+### Your settings on Farmhand's Settings page
+
+Farmhand's **Settings** page has Farmhand's own settings (where it saves its files) under a **Farmhand** heading, then a
+heading for each plugin, its name, with that plugin's settings under it. Give your manifest a `settings_page` and
+Farmhand shows that page of yours there, in a frame, the same way as your main page (from `/plugins/<id>/<path>`):
+where your plugin saves things, and anything the operator sets. Without one, the operator is told your plugin has no
+settings to show there (with a link to your page, if you have one).
+
+The frame is as tall as your page: `farmhand-plugin.js` tells Farmhand your page's height whenever it changes, so load
+it on that page too. Keep the page short and to the point: no page-wide background or padding of its own is needed,
+as it sits inside Farmhand's own page. A plugin that's switched off or not answering shows that instead.
+
+A settings page with things to save gets a **Save** button on its heading row, at the right of your plugin's name,
+the same for every plugin. In your page's script:
+
+```js
+window.farmhand.onSave(async () => {         // Farmhand's Save was pressed
+  // ...save what's typed on the page...
+  return { ok: true, text: "Saved." };          // or { ok: false, text: "why not" }: shown beside the button
+});
+window.farmhand.changed(true);                 // there's something to save: the button lights up (false: greyed)
+```
+
+A page opened on its own (not inside Farmhand) has no such button: give it a Save of its own for that
+(`window.farmhand.inFarmhand` says which).
+
 ## Across the network
 
 A plugin may run on another machine, so the plugin API is answered on Farmhand's API port (4545), which the farm's
@@ -436,7 +711,10 @@ network reaches. It's never passed on by Farmhand's web page server (port 3636).
 - **The token.** Every call needs one; Farmhand keeps only its hash and shows it once, when it's made.
 - **The plugin's address.** With "Only accept its token from its own address" on (the default for a plugin added by
   its address), a token is refused from anywhere but the machine at the plugin's address (its name looked up, if it
-  has one). A token copied elsewhere is no use.
+  has one). A token copied elsewhere is no use. If your container moves (a new IP from DHCP, another port), the
+  operator gives Farmhand its new address with **Change…** on the Plugins page: Farmhand fetches `<new address>/manifest`
+  and takes the address only when its `id` is your plugin's. Your token and permissions stay the same, so nothing
+  changes on your side; your calls are then taken from the new address.
 - **How often.** Each token may make 10 calls a second (60 at once after a quiet spell); beyond that is 429.
 - **Switching off.** A plugin switched off on the Plugins page has its token refused until it's switched on again.
 

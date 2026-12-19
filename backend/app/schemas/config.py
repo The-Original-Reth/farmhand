@@ -35,12 +35,14 @@ class PreferencesData(BaseModel):
     printer_sort: SortData = SortData(key="name", dir="asc")  # the Printers page's list
     monitor_order: list[str] = []
     monitor_max_zoom: int = 4
+    monitor_hidden: list[str] = []  # cameras left off the Monitor page, as "printer id:camera name"
     farm_cost_order: list[int] = []  # the Farm cost page's printers as dragged into order (printer ids)
     tool_links: list[ToolLinkData] = []  # the Tools page's websites, in order
     energy_price_per_kwh: float | None = None  # $ per kWh, typed on the Power page; null = not set
     energy_price_history: list[EnergyPriceData] = []  # each time it was set: counts from that month on
     energy_price_months: dict[str, float] = {}  # {"2026-03": 0.14}: months given a price of their own
     time_zone: str | None = None  # the farm's, as its browser last said: when a month ends for the Farm cost record
+    config_backup_days: int = 30  # how often each Klipper printer's config folder is backed up on its own; 0 = never
 
 
 class ConfigData(BaseModel):

@@ -1,5 +1,6 @@
 // Settings, the Storage page and network shares.
 import { withNewAverage } from "../../src/lib/energyPrice.js";
+import { nasSlowNow, shareNotKnown, SLOW } from "../nasSlow.js";
 import { notInMockup, nowUnix } from "../core.js";
 import { iso } from "../data.js";
 
@@ -7,7 +8,7 @@ export function settingsRoutes(ctx) {
   const { capability, fail404, farm, location, monthOf, on, prices, projectsDefault, requireConfirm, SCAN_ROOT, scanFolders } = ctx;
 
   // ------------------------------------------------------------------ settings, storage, shares
-  const storageOut = () => ({ browse_root: "/data", stl: location(farm.storage.stl), threemf: location(farm.storage.threemf), project: location(farm.storage.project), outside: { stl: 0, threemf: 0, project: 0 } });
+  const storageOut = () => ({ browse_root: "/data", stl: location(farm.storage.stl), threemf: location(farm.storage.threemf), project: location(farm.storage.project), outside: { stl: 0, threemf: 0, project: 0 }, slow: null });
   const configLocation = () => ({
     path: farm.settingsFolder, is_set: !!farm.settingsFolder,
     status: farm.settingsFolder ? { exists: true, writable: true, marker_ok: true, ready: true } : null,
@@ -66,7 +67,12 @@ export function settingsRoutes(ctx) {
     // the mockup has no other Farmhand sharing its folders: nothing to bring in
     brought_in: { models: [], threemfs: [], projects: [] } }));
 
-  on("GET", "/settings/storage", () => storageOut());
+  on("GET", "/settings/storage", () => {
+    if (!nasSlowNow()) return storageOut();
+    const out = storageOut(); // (MOCK_NAS_SLOW) what the API knows without the NAS: no folder's status
+    const unknown = (l) => ({ ...l, status: Object.fromEntries(Object.keys(l.status).map((k) => [k, null])) });
+    return { ...out, stl: unknown(out.stl), threemf: unknown(out.threemf), project: unknown(out.project), slow: SLOW };
+  });
   on("PUT", "/settings/storage", (_, body) => {
     if ("stl_path" in body) farm.storage.stl = body.stl_path || "/data/storage/source_models";
     if ("threemf_path" in body) farm.storage.threemf = body.threemf_path || "/data/storage/bundles";
@@ -81,7 +87,8 @@ export function settingsRoutes(ctx) {
   });
   on("POST", "/settings/storage/folders", () => { throw notInMockup("Making folders"); });
   on("POST", "/settings/storage/migrate", () => ({ moved_stl: 0, moved_threemf: 0, moved_project: 0, missing: [], failed: [] }));
-  on("GET", "/settings/storage/shares", () => ({ shares: farm.shares, capability }));
+  on("GET", "/settings/storage/shares", () =>
+    nasSlowNow() ? { shares: farm.shares.map(shareNotKnown), capability, slow: SLOW } : { shares: farm.shares, capability, slow: null });
   on("POST", "/settings/storage/shares", () => { throw notInMockup("Connecting a network share"); });
   on("PATCH", "/settings/storage/shares/:id", () => { throw notInMockup("Changing a network share"); });
   on("POST", "/settings/storage/shares/:id/connect", ({ id }) => farm.shares.find((s) => s.id === Number(id)) || fail404("Share not found"));

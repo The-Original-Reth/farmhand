@@ -30,7 +30,8 @@ def test_a_printers_cameras_with_whole_addresses(api, moonraker):
          "rotation": 0, "aspect_ratio": "4:3", "target_fps": 15},
         {"name": "Nozzle", "service": "webrtc-camerastreamer", "mjpeg": False, "stream_url": "http://10.0.6.99/webrtc",
          "snapshot_url": "http://10.0.6.21/webcam2/snapshot", "flip_horizontal": True, "flip_vertical": False,
-         "rotation": 180, "aspect_ratio": "4:3", "target_fps": 10},
+         "rotation": 180, "aspect_ratio": "4:3", "target_fps": 10,
+         "signal_url": f"/printers/{pid}/webcams/webrtc?name=Nozzle"},  # set up through Farmhand's API
     ]
 
 
@@ -73,16 +74,21 @@ def test_board_names(model, name):
 
 
 class FakeGo2rtc:
-    """go2rtc's stream API, as far as Farmhand uses it: PUT /api/streams?name=&src="""
+    """go2rtc's stream API, as far as Farmhand uses it: PUT /api/streams?name=&src=, and GET /api/streams"""
 
     def __init__(self):
         self.streams: dict[str, str] = {}
+        self.puts = 0  # each PUT makes a new stream in go2rtc, cutting off the camera's oldest connection
         self.down = False
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if self.down:
             raise httpx.ConnectError("refused")
-        assert request.method == "PUT" and request.url.path == "/api/streams"
+        assert request.url.path == "/api/streams"
+        if request.method == "GET":
+            return httpx.Response(200, json={name: {"producers": [{"url": src}], "consumers": []} for name, src in self.streams.items()})
+        assert request.method == "PUT"
+        self.puts += 1
         self.streams[request.url.params["name"]] = request.url.params["src"]
         return httpx.Response(200)
 
@@ -93,6 +99,7 @@ def relay(monkeypatch):
 
     f = FakeGo2rtc()
     monkeypatch.setattr(go2rtc, "transport", httpx.MockTransport(f.handle))
+    monkeypatch.setattr(go2rtc, "_given", {})
     return f
 
 
@@ -114,9 +121,60 @@ def test_a_buddy3d_camera_is_played_through_go2rtc(api, relay):
     assert api.get(f"/printers/{core['id']}/webcams").json()["webcams"] == []
 
 
+
+def test_a_klipper_printers_camera_address_plays_its_camera_through_go2rtc_in_mainsails_place(api, moonraker, relay):
+    # a Snapmaker U1: Mainsail lists its camera as camera-streamer WebRTC, which takes few viewers; its RTSP is given
+    pid = api.post("/printers", json={"name": "Snapmaker U1", "wired_ip": "10.0.6.21"}).json()["id"]
+    moonraker.webcams = [
+        _cam(name="case", service="webrtc-camerastreamer", stream_url="/webcam/webrtc", snapshot_url="/webcam/snapshot.jpg",
+             rotation=180, aspect_ratio="16:9", target_fps=15),
+        _cam(name="Nozzle"),
+    ]
+    assert api.get(f"/printers/{pid}/webcams").json()["webcams"][0]["service"] == "webrtc-camerastreamer"
+
+    api.patch(f"/printers/{pid}", json={"camera_address": "rtsp://10.0.6.21:8554/stream"}).raise_for_status()
+    r = api.get(f"/printers/{pid}/webcams").json()
+    case, nozzle = r["webcams"]
+    assert (case["name"], case["service"], case["stream_url"]) == ("case", "farmhand-go2rtc", f"/go2rtc/api/ws?src=farmhand_{pid}")
+    assert case["rotation"] == 180 and case["snapshot_url"] == "http://10.0.6.21/webcam/snapshot.jpg" and "signal_url" not in case
+    assert nozzle["name"] == "Nozzle" and nozzle["service"] == "mjpegstreamer"  # its other cameras as they were
+    # read by ffmpeg and piped to go2rtc: go2rtc's own RTSP reader gets only a few seconds at a time from a U1's
+    assert relay.streams == {f"farmhand_{pid}": "exec:ffmpeg -hide_banner -v error -rtsp_transport tcp -timeout 5000000 "
+                                                "-i rtsp://10.0.6.21:8554/stream -c:v copy -an -f h264 -"}
+
+    # a stream plugin reads it from the camera's own RTSP, turned as Mainsail shows it
+    from app.models import Printer, PrinterCamera
+    from app.services import camera_streams
+    u1 = Printer(name="Snapmaker U1", camera_row=PrinterCamera(address="rtsp://10.0.6.21:8554/stream"))
+    address = camera_streams.stream_address(u1, case)
+    assert (address.kind, address.url) == ("rtsp", "rtsp://10.0.6.21:8554/stream")
+    # ... or, given where the plugin reached Farmhand, from Farmhand's go2rtc: the U1 sends its video only once
+    u1.id = pid
+    assert camera_streams.stream_address(u1, case, "192.168.10.90").url == f"rtsp://192.168.10.90:8554/farmhand_{pid}"
+    assert camera_streams.stream_address(u1, case, "fd00::5").url == f"rtsp://[fd00::5]:8554/farmhand_{pid}"
+    assert camera_streams.turn_filters(case) == ["hflip", "vflip"]
+
+    # Moonraker not answering: still its camera, through Farmhand
+    moonraker.down = True
+    r = api.get(f"/printers/{pid}/webcams").json()
+    assert [c["service"] for c in r["webcams"]] == ["farmhand-go2rtc"] and r["error"]
+
+
+def test_a_stream_go2rtc_already_has_is_left_alone(api, relay):
+    pid = api.post("/printers", json={"name": "Core One", "connection_type": "prusalink", "camera_address": "192.168.10.131"}).json()["id"]
+    for _ in range(3):  # Monitor, Stream control and the stream plugins all ask
+        api.get(f"/printers/{pid}/webcams").raise_for_status()
+    assert relay.puts == 1
+    relay.streams.clear()  # go2rtc restarted: given again
+    api.get(f"/printers/{pid}/webcams")
+    assert relay.puts == 2 and relay.streams == {f"farmhand_{pid}": "rtsp://192.168.10.131/live"}
+    api.patch(f"/printers/{pid}", json={"camera_address": "rtsp://cam.local:8554/front"})  # a new source: given
+    api.get(f"/printers/{pid}/webcams")
+    assert relay.puts == 3 and relay.streams[f"farmhand_{pid}"] == "rtsp://cam.local:8554/front"
+
 def test_a_camera_address_is_checked(api):
     pid = api.post("/printers", json={"name": "Core One", "connection_type": "prusalink"}).json()["id"]
-    for bad in ("http://192.168.10.131", "192.168.10.131/live; rm", "x" * 300, "exec:ffmpeg -i x"):
+    for bad in ("http://192.168.10.131", "192.168.10.131/live; rm", "x" * 300, "exec:ffmpeg -i x", "rtsp://cam/live -f x"):
         assert api.patch(f"/printers/{pid}", json={"camera_address": bad}).status_code == 422, bad
 
 
@@ -159,6 +217,20 @@ def test_a_camera_moved_from_crowsnest_to_go2rtc_is_played_from_go2rtc(api, moon
     from app.services import camera_streams
     address = camera_streams.stream_address(Printer(name="VT 1026"), cam)
     assert (address.kind, address.url) == ("rtsp", "rtsp://10.0.6.21:8554/chamber")
+
+
+def test_a_camera_streamer_camera_is_read_from_its_mjpeg_beside_the_webrtc_page():
+    from app.models import Printer
+    from app.services import camera_streams
+    printer = Printer(name="Snapmaker U1")
+    cam = {"name": "case", "service": "webrtc-camerastreamer", "mjpeg": False, "stream_url": "http://10.0.6.99/webcam/webrtc"}
+    # camera-streamer itself: /stream, beside /snapshot
+    for snapshot in (None, "http://10.0.6.99/webcam/snapshot"):
+        address = camera_streams.stream_address(printer, {**cam, "snapshot_url": snapshot})
+        assert (address.kind, address.url) == ("mjpeg", "http://10.0.6.99/webcam/stream")
+    # the Snapmaker U1's firmware: /stream.mjpg, beside /snapshot.jpg (its /stream is a 404)
+    address = camera_streams.stream_address(printer, {**cam, "snapshot_url": "http://10.0.6.99/webcam/snapshot.jpg"})
+    assert (address.kind, address.url) == ("mjpeg", "http://10.0.6.99/webcam/stream.mjpg")
 
 
 def test_go2rtc_is_only_used_when_it_has_streams(api, moonraker, printer_go2rtc):

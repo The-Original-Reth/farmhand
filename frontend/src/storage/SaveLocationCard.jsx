@@ -1,21 +1,14 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, FolderDown, FolderOpen, HardDrive, RefreshCw, Save } from "lucide-react";
+import { ChevronDown, FolderOpen } from "lucide-react";
 import { c, fs, ui } from "../theme.js";
 import { errorText, getSaveLocation, reconnectShare, setSaveLocation } from "../api.js";
-import { monoText, panelBox, primaryButton, uiText } from "../styles.js";
-import { plural } from "../lib/format.js";
-import { FieldSelect, TextField } from "../components/common/fields.jsx";
+import { panelBox, primaryButton, uiText } from "../styles.js";
+import { TextField } from "../components/common/fields.jsx";
 import { Badge } from "../components/common/ui.jsx";
 import { FolderPicker } from "./FolderPicker.jsx";
+import { SaveAllSettings, SaveLocationFolders, ShareSettings } from "./SaveLocationParts.jsx";
 
-// What each folder inside the save location holds, in the order shown
-const FOLDERS = [
-  ["stl", "STL", "STL / OBJ / STEP files"],
-  ["threemf", "3MF", "3MF and G-code files"],
-  ["project", "Projects", "Project files"],
-  ["farmCost", "farm-cost", "Farm cost records"],
-  ["config", "farmhand-configs", "Settings (Save all)"],
-];
+const SLOW_AGAIN_MS = 3000; // how soon the save location is asked for again after the NAS was slow to answer
 
 // A folder picked on a connected share, as its NAS address and that share: /data/nas/truenas/Farmhand on //nas/share
 // is //nas/share/Farmhand. null when it isn't on one.
@@ -32,11 +25,13 @@ function pickedAt(path, shares) {
 const looksNfs = (address) => /^nfs:\/\//i.test(address.trim()) || /^[^/\\]+:\//.test(address.trim()); // nas:/volume1/...
 
 // The save location: the one place on the NAS everything goes, typed as its address with its login. Farmhand connects
-// to it and uses (or makes) a folder inside it for each kind of file. Its Advanced fold has the network share's own
+// to it and uses (or makes) a folder inside it for each kind of file, each listed with its own Change… (onChangeFolder(key):
+// that folder alone moved somewhere else; `refresh` going up reads the list again). Its Advanced fold has the network share's own
 // settings (how it's connected, Reconnect, the workgroup and the SMB / NFS version). Then Save all / Load all settings.
 // shares: the connected shares (the first one fills the address in until a location is saved). copy: useSettingsCopy.
 // onSaved(result): the folders changed (the page reloads; result.configChoice asks about settings already there).
-export function SaveLocationCard({ shares, copy, onSaved }) {
+// onSlow(message or null): whether its answer was "The NAS is slow to answer…" (StorageSection says so, once for the page)
+export function SaveLocationCard({ shares, copy, onSaved, onChangeFolder, refresh = 0, onSlow = () => {} }) {
   const [location, setLocation] = useState(null); // as the server has it: { address, share, capability, folders }
   const [address, setAddress] = useState("");
   const [username, setUsername] = useState("");
@@ -68,6 +63,16 @@ export function SaveLocationCard({ shares, copy, onSaved }) {
   useEffect(() => {
     load().then((l) => l && fill(l));
   }, []);
+  useEffect(() => {
+    if (refresh) load(); // a folder changed with its Change…: the list as it is now
+  }, [refresh]);
+  // The NAS was slow to answer: what's shown is what Farmhand knew without it. Asked again until the NAS has answered.
+  useEffect(() => {
+    onSlow(location?.slow || null);
+    if (!location?.slow) return undefined;
+    const timer = setTimeout(load, SLOW_AGAIN_MS);
+    return () => clearTimeout(timer);
+  }, [location]);
 
   const nfs = looksNfs(address);
   const versions = nfs ? ["4", "3"] : ["auto", "3.1.1", "3.0", "2.1"];
@@ -126,7 +131,14 @@ export function SaveLocationCard({ shares, copy, onSaved }) {
     <div data-testid="save-location-card" style={panelBox({ padding: 16 })}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
         <div style={uiText(15, c.heading, { fontWeight: 700 })}>Save location</div>
-        {share && (share.mounted ? <Badge tone="green">connected</Badge> : <Badge tone="amber">not connected</Badge>)}
+        {share &&
+          (share.mounted ? (
+            <Badge tone="green">connected</Badge>
+          ) : share.mounted === null ? (
+            <Badge>checking…</Badge>
+          ) : (
+            <Badge tone="amber">not connected</Badge>
+          ))}
       </div>
       <div style={uiText(12, c.textFaint, { lineHeight: 1.6, marginBottom: 12 })}>
         The one place on your NAS where Farmhand keeps everything. Type its address and login: Farmhand connects to it, and
@@ -180,36 +192,10 @@ export function SaveLocationCard({ shares, copy, onSaved }) {
         <span style={{ color: c.textFaint }}>the network share</span>
       </button>
       {advanced && (
-        <div data-testid="save-location-share" style={{ borderLeft: `2px solid ${c.border}`, paddingLeft: 12, marginLeft: 6, marginBottom: 14 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-            {share ? (
-              <>
-                <span style={uiText(12, share.mounted ? c.green : c.amber, { lineHeight: 1.5, flex: "1 1 260px" })}>
-                  {share.mounted ? `Connected to ${share.address}` : `Not connected${share.error ? `: ${share.error}` : "."}`}
-                  <span style={{ color: c.textFaint }}> · mounted at </span>
-                  <span style={monoText(12, c.textMuted)}>{share.mountPoint}</span>
-                </span>
-                <button data-testid="save-location-reconnect" onClick={reconnect} disabled={reconnecting} style={{ ...btn, display: "flex", alignItems: "center", gap: 6 }}>
-                  <RefreshCw size={12} />
-                  {reconnecting ? "Reconnecting…" : "Reconnect"}
-                </button>
-              </>
-            ) : (
-              <span style={uiText(12, c.textFaint)}>Not connected yet: the share is set up when the location is saved.</span>
-            )}
-          </div>
-          {!nfs && <TextField label="Domain / workgroup (optional)" value={domain} onChange={setDomain} />}
-          <FieldSelect
-            label={`${nfs ? "NFS" : "SMB"} version`}
-            value={versionValue}
-            onChange={setVersion}
-            options={versions.map((v) => ({ value: v, label: v === "auto" ? "Automatic (recommended)" : v }))}
-          />
-          <div style={uiText(12, c.textFaint, { lineHeight: 1.6 })}>
-            Changes here are tried on a test connection first, so a typo can't break the one in use. Farmhand mounts the share
-            itself: its container needs the SYS_ADMIN and DAC_READ_SEARCH permissions (see the README).
-          </div>
-        </div>
+        <ShareSettings
+          share={share} reconnect={reconnect} reconnecting={reconnecting} nfs={nfs} domain={domain} setDomain={setDomain}
+          versions={versions} versionValue={versionValue} setVersion={setVersion} btn={btn}
+        />
       )}
 
       {error && <div data-testid="save-location-error" style={uiText(12, c.amber, { lineHeight: 1.5, marginBottom: 10 })}>{error}</div>}
@@ -222,46 +208,9 @@ export function SaveLocationCard({ shares, copy, onSaved }) {
         {busy ? "Connecting…" : saved ? "Save location" : "Use this location"}
       </button>
 
-      {location && (
-        <div data-testid="save-location-folders" style={{ border: `1px solid ${c.border}`, borderRadius: 4, background: c.panelAlt, marginBottom: 14 }}>
-          {FOLDERS.map(([key, name, what], i) => (
-            <div key={key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 12px", borderTop: i ? `1px solid ${c.border}` : "none", flexWrap: "wrap" }}>
-              <HardDrive size={13} color={c.textFaint} style={{ flexShrink: 0 }} />
-              <span style={uiText(12, c.textMuted, { width: 170, flexShrink: 0 })}>{what}</span>
-              <span style={monoText(12, location.folders[key] ? c.heading : c.textFaint, { minWidth: 0, overflowWrap: "anywhere" })}>
-                {location.folders[key] || `not set yet (${name})`}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+      {location && <SaveLocationFolders location={location} shares={shares} onChangeFolder={onChangeFolder} btn={btn} />}
 
-      {copy.error && <div style={uiText(12, c.amber, { lineHeight: 1.5, marginBottom: 10 })}>{copy.error}</div>}
-      {copy.saved && !copy.error && (
-        <div data-testid="config-saved" style={uiText(12, c.green, { lineHeight: 1.5, marginBottom: 10 })}>
-          Saved all settings to {copy.saved.path}.
-          {copy.saved.records &&
-            ` Wrote ${plural(copy.saved.records.projects, "project record")} into the project folders, and ${plural(copy.saved.records.library, "model or 3MF record", "model and 3MF records")} beside their files.`}
-        </div>
-      )}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button data-testid="config-save-all" onClick={copy.saveAll} disabled={copy.saving} style={{ ...primaryButton(copy.saving), display: "flex", alignItems: "center", gap: 6 }}>
-          <Save size={13} />
-          {copy.saving ? "Saving…" : "Save all"}
-        </button>
-        <button data-testid="config-load-all" onClick={copy.loadAll} style={{ ...btn, display: "flex", alignItems: "center", gap: 6 }}>
-          <FolderDown size={13} />
-          Load all settings…
-        </button>
-      </div>
-      <div style={uiText(12, c.textFaint, { lineHeight: 1.6, marginTop: 10 })}>
-        <b style={{ color: c.textMuted }}>Save all</b> writes every setting to the farmhand-configs folder: the look, the storage
-        and share setup, the farm cost folder, the Power page's prices, how the Printers, Monitor and Farm cost pages are
-        arranged, and your printers and models. It also writes each project's record (its 3MFs, STLs and other files, and its
-        parts list) into the project's folder, and each model's and 3MF's beside its files, so they can be brought back from
-        there. <b style={{ color: c.textMuted }}>Load all settings</b> brings it back. A share's
-        password is never saved; the printers' API keys and PrusaLink passwords are, so keep the folder private.
-      </div>
+      <SaveAllSettings copy={copy} btn={btn} />
 
       {picking && (
         <FolderPicker

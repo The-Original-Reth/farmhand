@@ -2,21 +2,22 @@ from __future__ import annotations
 
 import datetime as dt
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..errors import NotFound
 from .. import notes as notes_helper
 from ..models import (
-    Bundle, BundleVersion, Printer, PrinterCamera, PrinterConnection, PrinterNote, PrinterServiceReminder,
-    PrusaLinkConnection, SubPrinter,
+    Bundle, BundleVersion, Printer, PrinterCamera, PrinterCameraNetwork, PrinterConnection, PrinterNote, PrinterServiceReminder,
+    PrusaLinkConnection, SubPrinter, SubPrinterAlias,
 )
+from . import printer_reports
 
 
 def list_printers(db: Session) -> list[Printer]:
     rows = (
-        Printer.note_row, Printer.connection_row, Printer.service_row, Printer.service_note_row, Printer.prusalink_row,
-        Printer.camera_row,
+        Printer.note_row, Printer.connection_row, Printer.service_row, Printer.service_note_row, Printer.prusalink_row, Printer.status_source_row,
+        Printer.camera_row, Printer.camera_network_row, Printer.web_ui_row,
     )
     return list(db.scalars(
         select(Printer).order_by(Printer.name).options(
@@ -35,12 +36,24 @@ def find_by_name(db: Session, name: str) -> Printer | None:
 
 
 def create_printer(
-    db: Session, *, name: str, kind: str | None, wired_ip: str | None, wireless_ip: str | None
+    db: Session, *, name: str, kind: str | None, wired_ip: str | None, wireless_ip: str | None, link: dict | None = None,
 ) -> Printer:
+    """
+    A new printer, with its connection and login (`link`: what update_printer takes, e.g. connection_type,
+    prusalink_password, status_from) set at once. All or nothing: if any of it can't be used (ValueError), no printer is
+    added.
+    """
     if find_by_name(db, name):
         raise ValueError(f"A printer named {name!r} already exists — name is the unique key, not IP")
     printer = Printer(name=name, kind=kind, wired_ip=wired_ip, wireless_ip=wireless_ip)
     db.add(printer)
+    if link:
+        try:
+            db.flush()  # its id, for the rows its connection adds
+            _apply_changes(db, printer, link)
+        except BaseException:
+            db.rollback()
+            raise
     db.commit()
     db.refresh(printer)
     return printer
@@ -79,11 +92,14 @@ def find_by_profile_name(db: Session, profile_name: str) -> Printer | None:
     sliced under that profile name — so renaming a printer here doesn't
     break matching for files still sliced under its old name, and a printer
     picked by hand for a file keeps being matched for that profile later.
+    Failing that too, the one printer in use with a printer profile called
+    that (or known by it): OrcaSlicer names only the preset, and a printer
+    made another's profile (printer_to_profile) leaves its name there.
     """
     printer = find_by_name(db, profile_name)
     if printer is not None:
         return printer
-    return db.scalar(
+    printer = db.scalar(
         select(Printer)
         .join(Bundle, Bundle.printer_id == Printer.id)
         .join(BundleVersion, BundleVersion.bundle_id == Bundle.id)
@@ -91,6 +107,16 @@ def find_by_profile_name(db: Session, profile_name: str) -> Printer | None:
         .order_by(BundleVersion.uploaded_at.desc())
         .limit(1)
     )
+    if printer is not None:
+        return printer
+    known = db.scalars(
+        select(SubPrinter.printer_id)
+        .join(Printer, Printer.id == SubPrinter.printer_id)
+        .outerjoin(SubPrinterAlias, SubPrinterAlias.sub_printer_id == SubPrinter.id)
+        .where(or_(SubPrinter.name == profile_name, SubPrinterAlias.name == profile_name), Printer.decommissioned.is_(False))
+        .distinct()
+    ).all()
+    return db.get(Printer, known[0]) if len(known) == 1 else None  # two printers with that profile: it could be either
 
 
 def ensure_connection(printer: Printer) -> PrinterConnection:
@@ -124,7 +150,14 @@ def record_sync_error(db: Session, printer: Printer, error: Exception) -> None:
 
 def update_printer(db: Session, printer_id: int, changes: dict) -> Printer:
     printer = require_printer(db, printer_id)
+    _apply_changes(db, printer, changes)
+    db.commit()
+    db.refresh(printer)
+    return printer
 
+
+def _apply_changes(db: Session, printer: Printer, changes: dict) -> None:
+    """The changes update_printer saves, made to the printer (not committed). ValueError for one that can't be made."""
     new_name = changes.get("name")
     if new_name is not None and new_name != printer.name:
         if find_by_name(db, new_name):
@@ -150,6 +183,7 @@ def update_printer(db: Session, printer_id: int, changes: dict) -> Printer:
 
     if changes.get("connection_type") == "moonraker":
         printer.prusalink_row = None  # the login goes; the prints Farmhand recorded stay
+        printer.status_source_row = None
     elif changes.get("connection_type") == "prusalink" or (
         printer.prusalink_row is not None and {"prusalink_url", "prusalink_username", "prusalink_password"} & changes.keys()
     ):
@@ -162,6 +196,9 @@ def update_printer(db: Session, printer_id: int, changes: dict) -> Printer:
         if changes.get("prusalink_password") is not None:
             link.password = changes["prusalink_password"] or None
 
+    if changes.get("status_from") is not None:
+        printer_reports.choose(db, printer, changes["status_from"].strip() or None)
+
     if "camera_address" in changes:
         address = changes["camera_address"]  # already checked; None = no camera
         if address is None:
@@ -171,9 +208,22 @@ def update_printer(db: Session, printer_id: int, changes: dict) -> Printer:
         else:
             printer.camera_row.address = address
 
-    db.commit()
-    db.refresh(printer)
-    return printer
+    if "camera_network" in changes:
+        choose_camera_network(printer, changes["camera_network"])
+
+
+def choose_camera_network(printer: Printer, network: str | None) -> None:
+    """The Camera switch: its cameras reached at its wired or wireless IP ("" or None: the default). Its IPs as they
+    are now (already changed, when saved with them)."""
+    if not network:
+        printer.camera_network_row = None
+        return
+    if not (printer.wired_ip if network == "wired" else printer.wireless_ip):
+        raise ValueError(f"{printer.name} has no {network} IP, so its camera can't be reached on it. Add its {network} IP first.")
+    if printer.camera_network_row is None:
+        printer.camera_network_row = PrinterCameraNetwork(printer_id=printer.id, network=network)
+    else:
+        printer.camera_network_row.network = network
 
 
 # ------------------------------------------------------------------ notes about a printer

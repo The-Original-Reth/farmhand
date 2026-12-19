@@ -37,6 +37,7 @@ export function printersRoutes(ctx) {
     const was = (f) => [f.ip, f.wired_ip, f.wireless_ip].map((h) => h && retired.get(h)).find(Boolean);
     const sample = [ // [offset, hostname, firmware, needs a key, link, the other link's offset]
       [31, "mainsailos", "Klipper", false, "wired", null],
+      [35, "fluiddpi", "Klipper", false, "wired", null], // runs Fluidd (by its name, here)
       [32, "mainsailos", "Klipper", false, "wireless", null],
       [40, "trident-300", "Kalico", false, "wired", 41],
       [77, null, null, true, null, null],
@@ -50,12 +51,13 @@ export function printersRoutes(ctx) {
         const otherIp = other != null && inRange(other) ? ipAt(start + other) : null;
         if (firmware === "Prusa") {
           return {
-            ip, connection_type: "prusalink", address: `http://${ip}`, web_url: `http://${ip}/`, hostname, firmware,
+            ip, connection_type: "prusalink", address: `http://${ip}`, web_url: `http://${ip}/`, web_ui: null, hostname, firmware,
             version: null, state: null, needs_api_key: needsKey, link: null, wired_ip: null, wireless_ip: null,
           };
         }
         return {
           ip, connection_type: "moonraker", address: `http://${ip}:7125`, web_url: `http://${ip}/`, hostname, firmware,
+          web_ui: hostname?.includes("fluidd") ? "Fluidd" : "Mainsail", // the page on port 80, which answers without a key
           version: needsKey ? null : "v0.9.3", state: needsKey ? null : "ready", needs_api_key: needsKey, link,
           wired_ip: link === "wired" ? ip : null, wireless_ip: link === "wireless" ? ip : otherIp,
         };
@@ -63,6 +65,10 @@ export function printersRoutes(ctx) {
       .filter((f) => ![f.ip, f.wired_ip, f.wireless_ip].some((h) => h && known.has(h)))
       .map((f) => ({ ...f, decommissioned_id: was(f)?.id ?? null, decommissioned_name: was(f)?.name ?? null }));
   });
+  // The plugins a Prusa printer can take its status from (switched on, granted printers:report): farm.plugins is made
+  // by routes/plugins.js
+  const statusReporters = () => (farm.plugins || []).filter((p) => p.enabled && p.permissions.includes("printers:report")).map(({ id, name }) => ({ id, name }));
+  on("GET", "/printers/status-reporters", () => statusReporters());
   on("GET", "/printers/:id", ({ id }) => printerOut(printer(id)));
   on("POST", "/printers", (_, body) => {
     if (!body.name?.trim()) throw new HttpError(422, "A printer needs a name");
@@ -75,6 +81,12 @@ export function printersRoutes(ctx) {
       p.apiKey = body.moonraker_api_key || null;
     }
     p.cameraAddress = body.camera_address || null;
+    if (body.camera_network) cameraNetwork(p, body.camera_network);
+    if (body.status_from) {
+      if (!p.prusalink) throw new HttpError(409, "Only a Prusa printer (one set up for PrusaLink) can take its status from a plugin.");
+      if (!statusReporters().some((r) => r.id === body.status_from)) throw new HttpError(409, "That plugin can't report printers' status: it isn't installed and switched on with the \"report your printers' status\" permission. Check it on the Plugins page.");
+      p.statusFrom = body.status_from;
+    }
     farm.printers.push(p);
     return [201, printerOut(p)];
   });
@@ -88,13 +100,22 @@ export function printersRoutes(ctx) {
     farm.printers = farm.printers.filter((x) => x !== p);
     return [204, null];
   });
+  // The Camera switch, as the real API: "wired" | "wireless", refused when the printer hasn't that IP; "" or null: the default
+  const cameraNetwork = (p, network) => {
+    if (network && !p[`${network}_ip`]) throw new HttpError(409, `${p.name} has no ${network} IP, so its camera can't be reached on it. Add its ${network} IP first.`);
+    p.cameraNetwork = network || null;
+  };
   on("PATCH", "/printers/:id", ({ id }, body) => {
     const p = printer(id);
     for (const k of ["name", "kind", "wired_ip", "wireless_ip", "decommissioned"]) if (k in body && body[k] !== undefined) p[k] = body[k];
     if ("moonraker_url" in body) p.moonraker_url_override = body.moonraker_url || null;
     if ("camera_address" in body) p.cameraAddress = body.camera_address || null;
+    if ("camera_network" in body) cameraNetwork(p, body.camera_network);
     if (body.moonraker_api_key != null) p.apiKey = body.moonraker_api_key || null;
-    if (body.connection_type === "moonraker") delete p.prusalink;
+    if (body.connection_type === "moonraker") {
+      delete p.prusalink;
+      p.statusFrom = null;
+    }
     if (body.connection_type === "prusalink" && !p.prusalink) p.prusalink = { reachable: true, firmware: "6.2.0", username: "maker", hasPassword: false, url: null };
     if (p.prusalink) {
       if ("prusalink_url" in body) p.prusalink.url = body.prusalink_url || null;
@@ -103,6 +124,12 @@ export function printersRoutes(ctx) {
         p.prusalink.hasPassword = !!body.prusalink_password;
         p.prusalink.password = body.prusalink_password || null;
       }
+    }
+    if (body.status_from != null) {
+      const wanted = body.status_from.trim() || null;
+      if (wanted && !p.prusalink) throw new HttpError(409, "Only a Prusa printer (one set up for PrusaLink) can take its status from a plugin.");
+      if (wanted && !statusReporters().some((r) => r.id === wanted)) throw new HttpError(409, "That plugin can't report printers' status: it isn't installed and switched on with the \"report your printers' status\" permission. Check it on the Plugins page.");
+      p.statusFrom = wanted;
     }
     return printerOut(p);
   });
@@ -280,6 +307,87 @@ export function printersRoutes(ctx) {
     const gone = partOf(s, partId);
     s.parts = s.parts.filter((x) => x !== gone);
     return s.parts;
+  });
+  // A printer made a printer profile of another, with the real API's rules (services/printer_to_profile.py)
+  const filledIn = (s) => s.parts.some((x) => x.make || x.model || x.installed_on || x.note) || s.parts.length !== DEFAULT_PARTS.length;
+  const bare = (s) => JSON.stringify(s.parts.map(({ id, ...rest }) => rest)); // eslint-disable-line no-unused-vars
+  const toProfile = (p, to) => {
+    const plan = { printer: p.name, target: to.name, moves: [], lost: [], blockers: [] };
+    const subs = farm.subPrinters.filter((s) => s.printer_id === p.id);
+    const joins = subs.map((s) => [s, knownAs(to, s.name)]).filter(([, known]) => known);
+    const own = subs.filter((s) => !knownAs(to, s.name));
+    const bundles = farm.bundles.filter((b) => b.printer_id === p.id);
+    const projects = (farm.projects || []).filter((x) => x.printer_ids.includes(p.id) || (x.threemf_files || []).some((f) => f.printer_id === p.id));
+    if (p === to) {
+      plan.blockers.push("A printer can't become a printer profile of itself. Pick another printer.");
+      return { plan, subs, joins, bundles, projects };
+    }
+    if (to.decommissioned) plan.blockers.push(`${to.name} is decommissioned. Pick a printer that's in use.`);
+    const count = (n, one) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
+    const jobs = (farm.jobs[p.id] || []).length;
+    const backups = (farm.configBackups?.[p.id] || []).length;
+    const kept = [
+      jobs && `${count(jobs, "print")} in its history`, farm.meterReadings[p.id]?.length && "power meter readings",
+      (Object.keys(farm.maintenance[p.id] || {}).length || p.serviceHistory?.length) && "maintenance", backups && count(backups, "config backup"),
+    ].filter(Boolean);
+    if (kept.length) {
+      const what = kept.length === 1 ? kept[0] : `${kept.slice(0, -1).join(", ")} and ${kept.at(-1)}`;
+      plan.blockers.push(`${p.name} has ${what}, which would be lost. It's been used as a printer of its own, so it stays one.`);
+    }
+    if (bundles.length) plan.moves.push(`3MF files: ${bundles.length.toLocaleString("en-US")}, with every version, date, star and note. No file is moved on disk.`);
+    if (!subs.length) {
+      const known = knownAs(to, p.name);
+      plan.moves.push(known ? `It joins ${to.name}'s printer profile “${known.name}”, which that preset goes to already.` : `It becomes the printer profile “${p.name}” of ${to.name}.`);
+    }
+    if (own.length) plan.moves.push(`Its printer profile${own.length === 1 ? "" : "s"} ${own.map((s) => `“${s.name}”`).join(", ")}, with the parts written down.`);
+    for (const [s, known] of joins) {
+      plan.moves.push(`Its printer profile “${s.name}” joins ${to.name}'s “${known.name}”, which that preset goes to already.`);
+      if (filledIn(s) && filledIn(known) && bare(s) !== bare(known)) {
+        plan.blockers.push(`“${s.name}” on ${p.name} and “${known.name}” on ${to.name} are the same preset, but have different parts written down. Make their parts the same, or rename the one on ${p.name}, then try again.`);
+      }
+      if (s.settings_copy && known.settings_copy) plan.lost.push(`The printer settings “${s.name}” was copied with. ${to.name}'s are kept.`);
+    }
+    if (p.defaultSubPrinterId) plan.lost.push(`Which of its printer profiles is the default. ${to.name}'s default doesn't change.`);
+    if (projects.length) plan.moves.push(`Its place in ${count(projects.length, "project")} (${projects.map((x) => `“${x.name}”`).join(", ")}), which will use ${to.name}.`);
+    if (p.notes?.trim()) plan.moves.push(`Its notes, added below ${to.name}'s.`);
+    plan.moves.push(`3MFs sliced for “${p.name}” later go to ${to.name} by themselves.`);
+    plan.lost.unshift(`${p.name} as a printer of its own${p.kind ? `, and its type (${p.kind}).` : "."}`);
+    const ips = [p.wired_ip, p.wireless_ip].filter(Boolean).join(" and ");
+    if (ips || p.moonraker_url_override || p.prusalink) plan.lost.push(`Its address${ips ? ` (${ips})` : ""} and connection. If it's a real printer, keep it as one.`);
+    if (p.cameraAddress) plan.lost.push("Its camera.");
+    if (p.serviceNotes?.trim()) plan.lost.push("The notes of its 1500-hour service.");
+    return { plan, subs, joins, bundles, projects };
+  };
+  on("GET", "/printers/:id/as-profile-of/:targetId", ({ id, targetId }) => toProfile(printer(id), printer(targetId)).plan);
+  on("POST", "/printers/:id/as-profile-of/:targetId", ({ id, targetId }, _b, q) => {
+    requireConfirm(q, "This deletes the printer once its 3MFs have moved: pass confirm=true to proceed");
+    const p = printer(id);
+    const to = printer(targetId);
+    const { plan, subs, joins, bundles, projects } = toProfile(p, to);
+    if (plan.blockers.length) throw new HttpError(409, plan.blockers.join(" "));
+    const joined = new Map(joins.map(([s, known]) => [s.id, known]));
+    const first = subs.find((s) => s.id === p.defaultSubPrinterId) || subs[0];
+    const main = first ? joined.get(first.id) || first : knownAs(to, p.name) || newSubPrinter(to, p.name);
+    for (const s of subs) s.aliases = (s.aliases || []).filter((a) => !knownAs(to, a));
+    for (const [s, known] of joins) {
+      known.aliases = [...(known.aliases || []), ...s.aliases];
+      if (filledIn(s) && !filledIn(known)) known.parts = s.parts;
+      known.settings_copy ??= s.settings_copy;
+    }
+    farm.subPrinters = farm.subPrinters.filter((s) => !joined.has(s.id));
+    for (const s of subs) if (!joined.has(s.id)) s.printer_id = to.id;
+    for (const b of bundles) {
+      b.printer_id = to.id;
+      for (const v of b.versions) v.sub_printer_id = joined.get(v.sub_printer_id)?.id ?? v.sub_printer_id ?? (subs.length ? null : main.id);
+    }
+    for (const x of projects) {
+      x.printer_ids = [...new Set(x.printer_ids.map((n) => (n === p.id ? to.id : n)))];
+      for (const f of x.threemf_files || []) if (f.printer_id === p.id) f.printer_id = to.id;
+    }
+    if (p.notes?.trim()) saveNotes(to, { base_revision: to.notesRevision ?? 0, notes: `${to.notes || ""}\n\nFrom ${p.name}:\n${p.notes}` }, { text: "notes", rev: "notesRevision", at: "notesUpdatedAt" });
+    if (!knownAs(to, p.name)) remember(main, p.name);
+    farm.printers = farm.printers.filter((x) => x !== p);
+    return printerOut(to);
   });
   on("GET", "/printers/:id/bundles", ({ id }) => farm.bundles.filter((b) => b.printer_id === Number(id)).map(bundleOut));
   return { subPrinterName, subPrinterOf, newSubPrinter, remember, knownAs, subPrinterFor, nameTaken, partFields, keepDefaultName, partOf };

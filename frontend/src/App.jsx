@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { Menu } from "lucide-react";
+import { usePhone } from "./hooks/useMediaQuery.js";
 import { c, fixed, fs, ui } from "./theme.js";
 import { monoText } from "./styles.js";
 import { API_BASE, errorText } from "./api.js";
@@ -10,9 +12,12 @@ import { Modal } from "./components/common/dialogs.jsx";
 import { ModelsSection } from "./models/ModelsSection.jsx";
 import { ProjectsSection } from "./projects/ProjectsSection.jsx";
 import { PrintersSection } from "./printers/PrintersSection.jsx";
+import { MaintenanceBanner } from "./printers/MaintenanceBanner.jsx";
 import { PowerSection } from "./power/PowerSection.jsx";
 import { FarmCostSection } from "./farmcost/FarmCostSection.jsx";
+import { StatsSection } from "./stats/StatsSection.jsx";
 import { EnergyPricesContext } from "./lib/energyPrice.js";
+import { OpenPrinterUiContext } from "./printers/webUi.js";
 import { MonitorSection } from "./monitor/MonitorSection.jsx";
 import { StorageSection } from "./storage/StorageSection.jsx";
 import { ToolsSection } from "./tools/ToolsSection.jsx";
@@ -20,6 +25,9 @@ import { PluginsSection } from "./plugins/PluginsSection.jsx";
 import { PluginPage } from "./plugins/PluginPage.jsx";
 import { usePlugins } from "./plugins/usePlugins.js";
 import { SendFilesContext, sendPath } from "./plugins/sendFiles.jsx";
+import { StreamControlSection } from "./streamControl/StreamControlSection.jsx";
+
+const STREAM_CONTROL = "stream-control"; // the plugin built into Farmhand: its page is Farmhand's own, not a plugin's iframe
 import { AppearancePage, Crumb, FullPageMessage, LoadingPage } from "./shell/pages.jsx";
 import { Sidebar } from "./shell/Sidebar.jsx";
 import { useCompare } from "./shell/useCompare.js";
@@ -31,6 +39,26 @@ function SectionPage({ section, nav, compare, settings, plugins, pluginTarget })
   const { appearance, energy, farmCost, monitor, modelSort, printerSort, saveState, tools } = settings;
   const comparing = { compareSelection: compare.selection, toggleCompareSelect: compare.toggle };
   const pluginId = section.match(PLUGIN_SECTION)?.[1];
+  if (pluginId === STREAM_CONTROL) {
+    // built into Farmhand: its own page, while it's switched on
+    const on = plugins.builtin.find((p) => p.id === STREAM_CONTROL)?.enabled;
+    if (!on) {
+      return (
+        <div data-testid="stream-control-off" style={{ ...ui, fontSize: fs(13), color: c.textMuted }}>
+          {plugins.loaded ? (
+            <>
+              Stream control is switched off.{" "}
+              <button type="button" onClick={() => nav.goTo("plugins")} style={{ ...ui, fontSize: fs(13), background: "none", border: "none", padding: 0, color: c.amber, textDecoration: "underline", cursor: "pointer" }}>
+                Switch it on on the Plugins page
+              </button>{" "}
+              to use it.
+            </>
+          ) : "Loading…"}
+        </div>
+      );
+    }
+    return <StreamControlSection onOpenPlugin={(id) => nav.goTo(pluginSection(id))} onOpenPlugins={() => nav.goTo("plugins")} />;
+  }
   if (pluginId) {
     return (
       <PluginPage
@@ -64,14 +92,16 @@ function SectionPage({ section, nav, compare, settings, plugins, pluginTarget })
       );
     case "farm-cost":
       return <FarmCostSection order={farmCost.order} onOrder={farmCost.changeOrder} />;
+    case "stats":
+      return <StatsSection />;
     case "power":
       return <PowerSection prices={energy.prices} onEnergyPrice={energy.changePrice} onMonthPrice={energy.changeMonthPrice} saveState={saveState} />;
     case "monitor":
-      return <MonitorSection order={monitor.order} onSave={monitor.saveOrder} maxZoom={monitor.maxZoom} onMaxZoom={monitor.changeMaxZoom} />;
+      return <MonitorSection order={monitor.order} hidden={monitor.hidden} onSave={monitor.saveOrder} maxZoom={monitor.maxZoom} onMaxZoom={monitor.changeMaxZoom} />;
     case "tools":
       return <ToolsSection links={tools.links} onSave={tools.save} />;
     case "plugins":
-      return <PluginsSection plugins={plugins.plugins} onChanged={plugins.refresh} onOpenPage={(id) => nav.goTo(pluginSection(id))} />;
+      return <PluginsSection plugins={plugins.plugins} builtin={plugins.builtin} onChanged={plugins.refresh} onOpenPage={(id) => nav.goTo(pluginSection(id))} />;
     case "appearance":
       return (
         <AppearancePage
@@ -84,12 +114,19 @@ function SectionPage({ section, nav, compare, settings, plugins, pluginTarget })
         />
       );
     default:
-      return <StorageSection onSettingsRestored={settings.loadServerConfig} />;
+      return (
+        <StorageSection
+          onSettingsRestored={settings.loadServerConfig}
+          plugins={plugins.plugins}
+          onOpenPluginPage={(id) => nav.goTo(pluginSection(id))}
+          onOpenPlugins={() => nav.goTo("plugins")}
+        />
+      );
   }
 }
 
 function FarmhandApp() {
-  const { printers, sourceModels, bundles, projects, bundleTitle, versionIndex, loading, error, refresh } = useData();
+  const { printers, sourceModels, bundles, projects, bundleTitle, versionIndex, loading, error, refresh, refreshPrinters } = useData();
   // Held HERE (not in a provider above) so that a change of look re-renders everything below
   const settings = useSavedSettings();
   const plugins = usePlugins(); // for the menu's plugin pages and the Plugins page
@@ -101,7 +138,7 @@ function FarmhandApp() {
     bundles,
     projects,
     bundleTitle,
-    pluginName: (id) => plugins.plugins.find((p) => p.id === id)?.page?.menu || id,
+    pluginName: (id) => [...plugins.builtin, ...plugins.plugins].find((p) => p.id === id)?.page?.menu || id,
     onLeave: (to) => {
       setPluginTarget(null); // a plugin's page opened from the menu starts at its own page again
       if (to !== "appearance") settings.appearance.discard();
@@ -121,6 +158,10 @@ function FarmhandApp() {
     },
   };
   const compare = useCompare(versionIndex);
+  // on a phone the menu is a drawer, opened from the button at the left of the top bar
+  const phone = usePhone();
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  const gap = phone ? 12 : 24; // the space around a page
 
   if (loading) return <LoadingPage />;
   if (error) {
@@ -135,11 +176,12 @@ function FarmhandApp() {
   return (
     <EnergyPricesContext.Provider value={settings.energy.prices}>
     <SendFilesContext.Provider value={sendFiles}>
+    <OpenPrinterUiContext.Provider value={nav.openPrinterUi}>
     <div
       style={{
         ...ui,
         display: "flex",
-        height: "100vh",
+        height: phone ? "100dvh" : "100vh", // a phone's own address bar comes and goes; dvh is what's left beside it
         background: c.bg,
         color: c.textPrimary,
       }}
@@ -154,39 +196,66 @@ function FarmhandApp() {
         counts={{ models: sourceModels.length, projects: projects.length, printers: printers.length }}
         plugins={plugins.withPages}
         onOpen={nav.goTo}
+        phone={phone}
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
       />
 
       {/* Main */}
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
         <div
           style={{
-            padding: "16px 24px",
+            padding: phone ? "10px 12px" : "16px 24px",
             borderBottom: `1px solid ${c.border}`,
             display: "flex",
             alignItems: "center",
-            justifyContent: "space-between",
+            justifyContent: phone ? "flex-start" : "space-between",
+            flexWrap: phone ? "wrap" : undefined,
+            gap: phone ? 10 : undefined,
             position: "relative",
           }}
         >
+          {phone && (
+            <button
+              type="button" data-testid="menu-open" onClick={() => setMenuOpen(true)} aria-label="Open the menu" aria-expanded={menuOpen}
+              style={{ background: "none", border: `1px solid ${c.border}`, borderRadius: 4, padding: 6, cursor: "pointer", display: "flex", flexShrink: 0 }}
+            >
+              <Menu size={20} color={c.textMuted} />
+            </button>
+          )}
           <Crumb items={nav.crumbs()} onJump={nav.jumpTo} />
-          {/* in the middle of the top bar on the Stream plugin's page: the cameras see what the printers' panels reflect */}
-          {nav.section === pluginSection("stream") && <div
-            data-testid="panels-warning"
-            style={{
-              position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", whiteSpace: "nowrap", pointerEvents: "none",
-              ...ui, fontSize: fs(17), fontWeight: 700, color: fixed.voronRed, letterSpacing: 0.3,
-            }}
+          {/* the middle of the top bar (below the path on a phone): printers whose service is due, on every page, and on
+              the Stream plugin's page the warning that the cameras see what the printers' panels reflect */}
+          <div
+            style={phone
+              ? { width: "100%", display: "flex", flexDirection: "column", gap: 4 }
+              : { position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", maxWidth: "50%",
+                  display: "flex", flexDirection: "column", alignItems: "center", gap: 2, textAlign: "center" }}
           >
-            WARNING Panels are reflective. Put on pants.
-          </div>}
+            <MaintenanceBanner
+              printers={printers}
+              refreshPrinters={refreshPrinters}
+              onOpenPrinter={(printerId) => nav.open("printers", { printerId })}
+              phone={phone}
+            />
+            {nav.section === pluginSection("stream") && <div
+              data-testid="panels-warning"
+              style={{
+                ...(phone ? { fontSize: fs(14) } : { whiteSpace: "nowrap", fontSize: fs(17) }),
+                pointerEvents: "none", ...ui, fontWeight: 700, color: fixed.voronRed, letterSpacing: 0.3,
+              }}
+            >
+              WARNING Panels are reflective. Put on pants.
+            </div>}
+          </div>
         </div>
-        {PLUGIN_SECTION.test(nav.section) ? (
-          // a plugin's page fills the space under the top bar, and scrolls itself
+        {(PLUGIN_SECTION.test(nav.section) && nav.section !== pluginSection(STREAM_CONTROL)) || nav.fillsPage ? (
+          // a plugin's page, or a printer's own web page, fills the space under the top bar, and scrolls itself
           <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
             <SectionPage section={nav.section} nav={nav} compare={compare} settings={settings} plugins={plugins} pluginTarget={pluginTarget} />
           </div>
         ) : (
-          <div style={{ padding: 24, paddingBottom: compare.selection.length > 0 ? 80 : 24, overflow: "auto", flex: 1 }}>
+          <div style={{ padding: gap, paddingBottom: compare.selection.length > 0 ? 80 : gap, overflow: "auto", flex: 1 }}>
             <SectionPage section={nav.section} nav={nav} compare={compare} settings={settings} plugins={plugins} pluginTarget={pluginTarget} />
           </div>
         )}
@@ -200,6 +269,7 @@ function FarmhandApp() {
         </Modal>
       )}
     </div>
+    </OpenPrinterUiContext.Provider>
     </SendFilesContext.Provider>
     </EnergyPricesContext.Provider>
   );

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Archive, Bell, Camera, LineChart, LayoutDashboard, Puzzle, Slice, Video, Youtube } from "lucide-react";
-import { c, fs, ui } from "../theme.js";
+import { Archive, Bell, Camera, LineChart, LayoutDashboard, Puzzle, Radio, Slice, Twitch, Video, X, Youtube } from "lucide-react";
+import { c, fixed, fs, ui } from "../theme.js";
 import { monoText, uiText } from "../styles.js";
 import { API_BASE } from "../api.js";
 import { SECTIONS, pluginSection } from "./useNavigation.js";
@@ -102,26 +102,38 @@ function Thanks() {
 }
 
 // The icon a plugin's manifest names for its menu entry ("video"...), from the few Farmhand knows; a puzzle piece otherwise
-const PLUGIN_ICONS = { youtube: Youtube, video: Video, camera: Camera, chart: LineChart, bell: Bell, dashboard: LayoutDashboard, slicer: Slice };
+const PLUGIN_ICONS = { youtube: Youtube, video: Video, camera: Camera, chart: LineChart, bell: Bell, dashboard: LayoutDashboard, twitch: Twitch, slicer: Slice };
 
-// Plugins that take a slot of their own in the main menu instead of the plugins group below it: plugin id -> the section
-// it comes after, and its icon. Stream was Farmhand's own page, after Monitor, until it became a plugin (YouTube Stream); it
-// keeps its place, under the menu name its manifest gives (YouTube).
-const MAIN_MENU_SLOTS = { stream: { after: "monitor", Icon: Youtube } };
+// The streaming plugins, first in the plugins group in this order, each with its own icon: Stream control (built into
+// Farmhand, there while it's switched on), YouTube Stream (stream) and Twitch Stream (twitch). Other plugins follow by name.
+const STREAM_PLUGINS = { "stream-control": Radio, stream: Youtube, twitch: Twitch };
+const STREAM_ORDER = Object.keys(STREAM_PLUGINS);
+const rank = (p) => (p.id in STREAM_PLUGINS ? STREAM_ORDER.indexOf(p.id) : STREAM_ORDER.length);
 
-const pluginItem = (p) => ({ key: pluginSection(p.id), label: p.page.menu, Icon: MAIN_MENU_SLOTS[p.id]?.Icon || PLUGIN_ICONS[p.page.icon] || Puzzle });
+const pluginItem = (p) => ({ key: pluginSection(p.id), label: p.page.menu, Icon: STREAM_PLUGINS[p.id] || PLUGIN_ICONS[p.page.icon] || Puzzle });
 
 // The menu down the left: Farmhand's name, a link per section (with how many models and printers there are), a link
-// per plugin page (`plugins`: the ones switched on with a page; those in MAIN_MENU_SLOTS among the sections, the rest
-// after them), and the thanks at the foot. `counts`: section key -> the number shown beside it.
-export function Sidebar({ current, counts, plugins = [], onOpen }) {
-  const slotted = plugins.filter((p) => MAIN_MENU_SLOTS[p.id]);
-  const others = plugins.filter((p) => !MAIN_MENU_SLOTS[p.id]);
-  const main = SECTIONS.flatMap((s) => [s, ...slotted.filter((p) => MAIN_MENU_SLOTS[p.id].after === s.key).map(pluginItem)]);
-  return (
+// per plugin page in the plugins group below them (`plugins`: the ones switched on with a page; the streaming ones
+// first), and the thanks at the foot. `counts`: section key -> the number shown beside it.
+// On a phone (`phone`) it's a drawer over the page instead: shown while `open`, and closed (onClose) by its ✕, a tap
+// on the page beside it, or opening a section.
+export function Sidebar({ current, counts, plugins = [], onOpen, phone = false, open = false, onClose }) {
+  const others = [...plugins].sort((a, b) => rank(a) - rank(b) || a.page.menu.localeCompare(b.page.menu));
+  const go = (key) => {
+    onOpen(key);
+    if (phone) onClose?.();
+  };
+  const menu = (
     <div
+      data-testid="sidebar"
+      aria-hidden={phone && !open ? true : undefined}
       style={{
-        width: 220,
+        width: phone ? 260 : 220,
+        maxWidth: "85vw",
+        ...(phone && {
+          position: "fixed", top: 0, bottom: 0, left: 0, zIndex: 60, transition: "transform 0.2s ease, visibility 0.2s",
+          transform: open ? "none" : "translateX(-100%)", visibility: open ? "visible" : "hidden",
+        }),
         borderRight: `1px solid ${c.border}`,
         background: c.panel,
         padding: 16,
@@ -133,15 +145,23 @@ export function Sidebar({ current, counts, plugins = [], onOpen }) {
     >
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 24, padding: "0 4px" }}>
         <Archive size={18} color={c.amber} />
-        <span style={{ fontSize: fs(15), fontWeight: 600, letterSpacing: 0.2, color: c.heading }}>Farmhand</span>
+        <span style={{ fontSize: fs(15), fontWeight: 600, letterSpacing: 0.2, color: c.heading, flex: 1 }}>Farmhand</span>
+        {phone && (
+          <button
+            type="button" data-testid="menu-close" onClick={onClose} aria-label="Close the menu"
+            style={{ background: "none", border: "none", padding: 6, margin: -6, cursor: "pointer", display: "flex" }}
+          >
+            <X size={20} color={c.textMuted} />
+          </button>
+        )}
       </div>
-      {main.map((s) => (
-        <NavItem key={s.key} section={s} current={current} count={counts[s.key]} onOpen={onOpen} />
+      {SECTIONS.map((s) => (
+        <NavItem key={s.key} section={s} current={current} count={counts[s.key]} onOpen={go} />
       ))}
       {others.length > 0 && (
         <div data-testid="plugin-menu" style={{ borderTop: `1px solid ${c.border}`, marginTop: 10, paddingTop: 10 }}>
           {others.map((p) => (
-            <NavItem key={p.id} section={pluginItem(p)} current={current} onOpen={onOpen} />
+            <NavItem key={p.id} section={pluginItem(p)} current={current} onOpen={go} />
           ))}
         </div>
       )}
@@ -153,5 +173,12 @@ export function Sidebar({ current, counts, plugins = [], onOpen }) {
       {MOCKUP && <MockupBadge />}
       <Thanks />
     </div>
+  );
+  if (!phone) return menu;
+  return (
+    <>
+      {open && <div data-testid="menu-backdrop" onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 59, background: fixed.backdrop }} />}
+      {menu}
+    </>
   );
 }

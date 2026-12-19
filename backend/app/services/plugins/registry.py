@@ -23,6 +23,7 @@ from ...timeutil import as_utc, utc_iso, utc_now
 from . import manifest as manifests
 from . import remote
 
+BUILT_IN = "stream-control"  # Stream control's id (services/stream_control): built in, so no added plugin may have it
 LAST_USED_EVERY = dt.timedelta(minutes=1)  # how often a token's last use is written down (not on every call)
 
 
@@ -93,6 +94,8 @@ def register(
     taken only from its address unless asked otherwise, except for one beside Farmhand: those are off by default.
     """
     checked = manifests.check(raw_manifest)
+    if checked["id"] == BUILT_IN:
+        raise ValueError(f"\"{BUILT_IN}\" is Stream control's own id, built into Farmhand: a plugin added to it needs another id.")
     if db.get(Plugin, checked["id"]) is not None:
         raise AlreadyInstalled(f"A plugin called \"{checked['id']}\" is already installed. Remove it first to install it again.")
     permissions = manifests.check_granted(checked, granted)
@@ -110,6 +113,22 @@ def register(
     token = _new_token(plugin, permissions)
     db.commit()
     return plugin, token
+
+
+def install(
+    db: Session, granted, *, address: str | None = None, manifest=None, image: str | None = None,
+    only_from_address: bool | None = None,
+) -> tuple[Plugin, str]:
+    """
+    The Plugins page's Add: the plugin at an address (register_by_address; its token taken only from there unless
+    only_from_address says otherwise), else one given by its manifest (register, a container beside Farmhand). (plugin,
+    token); ValueError with neither, AlreadyInstalled for an id that's taken.
+    """
+    if address is not None:
+        return register_by_address(db, address, granted, True if only_from_address is None else only_from_address)
+    if manifest is not None:
+        return register(db, manifest, granted, image, only_from_address=only_from_address)
+    raise ValueError("Give the plugin's address, like http://192.168.10.215:8080.")
 
 
 def update(db: Session, plugin_id: str, enabled=None, only_from_address=None, address=None) -> Plugin:
@@ -137,6 +156,27 @@ def update(db: Session, plugin_id: str, enabled=None, only_from_address=None, ad
     return plugin
 
 
+def allow(db: Session, plugin_id: str) -> Plugin:
+    """
+    Grant what the plugin's newer manifest asks for (plugin_asks, from the health check): its token keeps working,
+    with the new permissions added, and the newer manifest is taken. ValueError when it isn't asking for anything.
+    """
+    plugin = get(db, plugin_id)
+    if plugin.asks is None:
+        raise ValueError(f"{plugin.name} isn't asking for anything new.")
+    found = plugin.asks.manifest
+    if found.get("id") != plugin.id or found.get("farmhand_api") != plugin.farmhand_api:
+        plugin.asks = None
+        db.commit()
+        raise ValueError(f"{plugin.name}'s newer manifest is for another plugin or plugin API: add it again instead.")
+    for token in plugin.tokens:  # (only ever one)
+        token.permissions = list(dict.fromkeys([*(token.permissions or []), *found["permissions"]]))
+    plugin.name, plugin.version, plugin.manifest = found["name"], found["version"], found
+    plugin.asks = None
+    db.commit()
+    return plugin
+
+
 def new_token(db: Session, plugin_id: str) -> str:
     """A new token for the plugin, with the same permissions; the old one stops working at once."""
     plugin = get(db, plugin_id)
@@ -150,8 +190,13 @@ def new_token(db: Session, plugin_id: str) -> str:
 
 
 def remove(db: Session, plugin_id: str) -> None:
-    """The plugin and its token. (Its container and storage are the plugin manager's, a later step.)"""
+    """The plugin and its token. (Its container and storage are the plugin manager's, a later step.) Printers that took
+    their status from it go back to asking their own PrusaLink."""
+    from ...models import PrinterStatusSource
+
     db.delete(get(db, plugin_id))
+    for row in db.scalars(select(PrinterStatusSource).where(PrinterStatusSource.plugin_id == plugin_id)):
+        db.delete(row)
     db.commit()
 
 
@@ -205,7 +250,23 @@ def out(plugin: Plugin) -> dict:
         "page": (plugin.manifest or {}).get("page"), "health": health_of(plugin),
         "token_created_at": utc_iso(token.created_at) if token and not link.needs_token else None,
         "token_last_used_at": utc_iso(token.last_used_at) if token else None,
+        # permissions its newer manifest asks for that it hasn't been given (allow()): [{permission, means}], or []
+        "asks": manifests.describe([p for p in (plugin.asks.manifest.get("permissions") or []) if p not in permissions])
+        if plugin.asks is not None else [],
+        # the copy of its own settings Farmhand keeps ({saved_at, received_at, size}, or None), and whether it can
+        # take it back (its manifest says how: backups.restore)
+        "backup": _backup_summary(plugin),
+        "can_restore": bool(((plugin.manifest or {}).get("backup") or {}).get("restore")),
     }
+
+
+def _backup_summary(plugin: Plugin) -> dict | None:
+    from sqlalchemy.orm import object_session
+
+    from . import backups  # (not at the top: backups reads this module)
+
+    db = object_session(plugin)
+    return backups.summary(db, plugin.id) if db is not None else None
 
 
 def mirror_entries(db: Session) -> list[dict]:

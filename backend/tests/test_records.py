@@ -57,8 +57,8 @@ def test_each_printer_gets_a_file_with_everything_in_it_its_api_key_too(db_sessi
     assert doc[rs.RECORD_MARKER] == "printers" and doc["name"] == "V2 BOG"
     assert doc["printer"] == {"kind": "Voron 2.4", "wired_ip": "192.168.10.123", "wireless_ip": None,
                               "decommissioned": False, "moonraker_url": "http://192.168.10.123:7125",
-                              "connection_type": "moonraker", "prusalink_url": None, "prusalink_username": None,
-                              "camera_address": None, "moonraker_api_key": "SECRET-KEY", "prusalink_password": None}
+                              "connection_type": "moonraker", "prusalink_url": None, "prusalink_username": None, "status_from": None,
+                              "camera_address": None, "camera_network": None, "moonraker_api_key": "SECRET-KEY", "prusalink_password": None}
     assert doc["notes"] == "Bed: PEI. Lives on shelf 2." and doc["service_notes"] == "Gates 6mm belts"
     assert doc["service"]["history"][0]["note"] == "new belts" and doc["service"]["interval_hours"] == 1500
     assert [j["job_id"] for j in doc["print_jobs"]] == ["0003F2", "0003F3"] and doc["print_jobs"][1]["energy_kwh"] == 3.7
@@ -119,8 +119,11 @@ def test_which_changes_touch_which_files():
 
     every = config_service.EVERYTHING
     assert _what_changed("/printers") == every and _what_changed("/printers/3") == every  # added / edited
+    assert _what_changed("/printers/3/as-profile-of/4") == every  # gone, the other printer and the models' files change
     assert _what_changed("/printers/3/notes") == config_service.MirrorScope(printers={3})
     assert _what_changed("/printers/3/moonraker/sync") == config_service.MirrorScope(printers={3})
+    assert _what_changed("/printers/3/config-backups/5/restore") is None  # backups are on the NAS already
+    assert _what_changed("/printers/config-backups/schedule") == config_service.MirrorScope()  # a preference
     assert _what_changed("/source-models/4/notes") == config_service.MirrorScope(models=True)
     assert _what_changed("/bundles/7/star") == config_service.MirrorScope(models=True)
     assert _what_changed("/bundles/inspect") is None  # only reads the 3MF
@@ -304,3 +307,57 @@ def test_a_deleted_printers_file_goes_even_in_a_partial_copy(db_session, fake, t
     db_session.commit()
     out = records_service.write_all(db_session, tmp_path, config_service.MirrorScope(printers=True))
     assert out["printers"]["removed"] == 1 and sorted(f.name for f in (tmp_path / "printers").iterdir()) == ["Core One.json"]
+
+
+def test_the_camera_switch_comes_back_with_its_printer(db_session, tmp_path):
+    p = printer_service.create_printer(db_session, name="U1", kind=None, wired_ip="10.0.6.21", wireless_ip="10.0.6.121")
+    printer_service.update_printer(db_session, p.id, {"camera_network": "wireless"})
+    records_service.write_all(db_session, tmp_path)
+
+    db = _fresh_session()
+    records_service.restore_all(db, tmp_path)
+    assert db.query(Printer).one().camera_network_choice == "wireless"
+
+
+def test_restoring_a_printer_record_by_hand_keeps_what_is_sound_and_skips_the_rest(db_session):
+    rec = {
+        "name": "  Core One  ",
+        "printer": {
+            "kind": "Prusa Core One", "connection_type": "prusalink", "prusalink_url": "ftp://not-a-web-address",
+            "moonraker_url": "not a url", "camera_address": "rtsp://10.0.0.9/cam", "camera_network": "wired",
+        },
+        "moonraker_totals": {"total_jobs": 12},
+        "maintenance": [
+            {"key": "nozzle", "entry": {"note": "new nozzle"}},
+            {"key": "nozzle", "entry": {"note": "the same key again"}},
+            {"key": 7, "entry": {}},
+        ],
+        "print_jobs": [
+            {"job_id": "A1", "filename": "frog.gcode", "status": "completed", "print_duration": 60},
+            {"job_id": "A1", "filename": "again.gcode"},
+            {"filename": "no id.gcode"},
+            "not a job",
+        ],
+        "energy_readings": [
+            ["2026-11-01T10:00:00+00:00", "meter", 5.5],
+            ["2026-11-01T10:00:00+00:00", "meter", 6.0],
+            ["not a time", "meter", 1.0],
+            ["2026-11-01T11:00:00+00:00", 3, 1.0],
+            [1, 2],
+        ],
+    }
+    out = records_service.restore_printers(db_session, [rec])
+
+    assert out["printers_added"] == ["Core One"] and out["prints_added"] == 1 and out["readings_added"] == 1
+    p = db_session.query(Printer).one()
+    assert p.kind == "Prusa Core One" and not p.moonraker_url  # "not a url" isn't kept
+    assert p.prusalink_row.url is None and p.prusalink_row.username == "maker"
+    assert p.camera_row.address == "rtsp://10.0.0.9/cam" and p.camera_network_row.network == "wired"
+    assert p.connection_row.totals == {"total_jobs": 12}
+    assert [(m.key, m.entry) for m in p.maintenance_rows] == [("nozzle", {"note": "new nozzle"})]
+    assert db_session.query(PrintJob).one().filename == "frog.gcode"
+    assert db_session.query(PrinterEnergyReading).one().energy_kwh == 5.5
+
+    again = records_service.restore_printers(db_session, [rec])  # all of it is here now: nothing is added or filled
+    assert again["printers_added"] == [] and again["printers_filled"] == []
+    assert again["prints_added"] == 0 and again["readings_added"] == 0

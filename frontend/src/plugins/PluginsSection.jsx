@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { Check, Copy, ExternalLink, KeyRound, Puzzle } from "lucide-react";
-import { c, fs, mono, ui } from "../theme.js";
-import { addPlugin, changePlugin, errorText, newPluginToken, pluginApiUrl, previewPlugin, removePlugin } from "../api.js";
+import { Check, ExternalLink, KeyRound, Pencil, Puzzle } from "lucide-react";
+import { c, mono } from "../theme.js";
+import {
+  addPlugin, allowPlugin, changePlugin, newPluginToken, pluginApiUrl, previewPlugin, removePlugin, restorePluginSettings, switchBuiltinPlugin,
+} from "../api.js";
 import { cancelButton, fieldBox, monoText, panelBox, primaryButton, toolButton, uiText } from "../styles.js";
 import { useAction } from "../hooks/useAction.js";
 import { ConfirmDialog, Modal } from "../components/common/dialogs.jsx";
 import { Badge } from "../components/common/ui.jsx";
+import { CopyButton, useCopy } from "../components/common/CopyButton.jsx";
 import { fmtWhen } from "../lib/format.js";
 import { GUIDED_PLUGINS, RunPluginGuide } from "./RunPluginGuide.jsx";
 
@@ -20,8 +23,9 @@ const STATES = {
 
 // The Plugins page: the plugins added to Farmhand, how each is doing, and adding one by its address. Farmhand doesn't
 // start or stop a plugin's container: that's done where it runs, by its own instructions. `plugins` comes from
-// usePlugins (shared with the menu); onChanged asks for it again. onOpenPage(id) opens a plugin's page.
-export function PluginsSection({ plugins, onChanged, onOpenPage }) {
+// usePlugins (shared with the menu), and `builtin` the plugins built into Farmhand (Stream control), which are only
+// switched on or off; onChanged asks for them again. onOpenPage(id) opens a plugin's page.
+export function PluginsSection({ plugins, builtin = [], onChanged, onOpenPage }) {
   const [token, setToken] = useState(null); // { plugin, token }: shown once
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 900 }}>
@@ -37,6 +41,10 @@ export function PluginsSection({ plugins, onChanged, onOpenPage }) {
           instructions say, then add it here by its address.
         </div>
       </div>
+
+      {builtin.map((p) => (
+        <BuiltinPluginCard key={p.id} plugin={p} onChanged={onChanged} onOpenPage={() => onOpenPage(p.id)} />
+      ))}
 
       <AddPlugin onAdded={(r) => { setToken(r); onChanged(); }} />
       <RunPluginGuide />
@@ -170,8 +178,112 @@ function AddPlugin({ onAdded }) {
 }
 
 // One plugin: how it's doing, where it runs, what it may read, and its buttons
+// A plugin built into Farmhand: part of Farmhand itself, so nothing to add, run, give a token or remove. Switched on,
+// its page is in the menu; switched off, its page and menu entry are hidden (what it saved is kept).
+function BuiltinPluginCard({ plugin: p, onChanged, onOpenPage }) {
+  const change = useAction();
+  const turn = () => change.run(async () => { await switchBuiltinPlugin(p.id, !p.enabled); onChanged(); });
+  return (
+    <div data-testid={`plugin-${p.id}`} style={panelBox({ padding: 16 })}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+        <div style={uiText(15, c.heading, { fontWeight: 600 })}>{p.name}</div>
+        <Badge tone="muted">built into Farmhand</Badge>
+        <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+          {p.enabled && (
+            <button onClick={onOpenPage} style={toolButton(12)}>
+              <ExternalLink size={13} /> Open its page
+            </button>
+          )}
+        </div>
+      </div>
+      <div style={uiText(13, c.textMuted, { lineHeight: 1.6, marginBottom: 12 })}>{p.description}</div>
+      {change.error && <div style={uiText(12, c.amber, { marginBottom: 10 })}>{change.error}</div>}
+      <Slider on={p.enabled} busy={change.busy} onTurn={turn} testid={`plugin-${p.id}-switch`} label={p.name} />
+    </div>
+  );
+}
+
+// An on/off slider (on: green, knob to the right), turned by a click or the space bar
+function Slider({ on, busy, onTurn, testid, label }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <button
+        type="button" role="switch" aria-checked={on} aria-label={`${label} on or off`} data-testid={testid} disabled={busy} onClick={onTurn}
+        title={on ? `Switch ${label} off: its page leaves the menu` : `Switch ${label} on: its page joins the menu`}
+        style={{
+          position: "relative", width: 40, height: 22, borderRadius: 11, border: `1px solid ${on ? c.green : c.borderStrong}`, padding: 0,
+          background: on ? c.green : c.panelAlt, cursor: busy ? "default" : "pointer", flexShrink: 0, opacity: busy ? 0.7 : 1,
+        }}
+      >
+        <span style={{ position: "absolute", top: 2, left: on ? 20 : 2, width: 16, height: 16, borderRadius: 8, background: on ? c.bg : c.textMuted, transition: "left 0.15s" }} />
+      </button>
+      <span style={uiText(13, on ? c.textPrimary : c.textFaint)}>{on ? "On: in the menu" : "Off"}</span>
+    </div>
+  );
+}
+
+// The plugin's address, and changing it in place when its container moved (a new IP from DHCP, another port): Farmhand
+// asks the new address for its /manifest first and takes it only if the same plugin answers there. Its token,
+// permissions and settings stay as they are.
+function AddressLine({ plugin: p, onChanged }) {
+  const [editing, setEditing] = useState(false);
+  const [address, setAddress] = useState(p.address);
+  const save = useAction();
+  const close = () => {
+    setEditing(false);
+    save.setError(null);
+  };
+  if (!editing) {
+    return (
+      <span style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
+        <span data-testid={`plugin-${p.id}-address`} style={monoText(12, c.textPrimary, { wordBreak: "break-all" })}>{p.address}</span>
+        <button
+          type="button" data-testid={`plugin-${p.id}-change-address`} title="It moved: give Farmhand its new address"
+          onClick={() => { setAddress(p.address); setEditing(true); }} style={toolButton(11, { padding: "2px 8px" })}
+        >
+          <Pencil size={11} /> Change…
+        </button>
+      </span>
+    );
+  }
+  const unchanged = !address.trim() || address.trim() === p.address;
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (unchanged) return close();
+        if (await save.run(() => changePlugin(p.id, { address }))) {
+          close();
+          onChanged();
+        }
+      }}
+      style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}
+    >
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <input
+          data-testid={`plugin-${p.id}-address-input`} aria-label={`${p.name}'s new address`} autoFocus
+          value={address} onChange={(e) => setAddress(e.target.value)} disabled={save.busy}
+          onKeyDown={(e) => { if (e.key === "Escape") close(); }}
+          placeholder="http://192.168.10.215:8080"
+          style={{ ...fieldBox(), ...mono, flex: "1 1 220px", minWidth: 0, padding: "6px 8px" }}
+        />
+        <button type="submit" data-testid={`plugin-${p.id}-address-save`} disabled={save.busy || unchanged} style={primaryButton(save.busy || unchanged)}>
+          {save.busy ? "Asking it…" : "Save"}
+        </button>
+        <button type="button" onClick={close} disabled={save.busy} style={cancelButton(save.busy)}>Cancel</button>
+      </div>
+      <span style={uiText(12, c.textFaint, { lineHeight: 1.5 })}>
+        Farmhand asks the new address what plugin is there and saves it only if it's {p.name}. Its token, permissions and
+        settings stay as they are{p.onlyFromAddress ? "; its token is then taken only from the new address" : ""}.
+      </span>
+      {save.error && <span style={uiText(12, c.amber, { lineHeight: 1.5 })}>{save.error}</span>}
+    </form>
+  );
+}
+
 function PluginCard({ plugin: p, onChanged, onToken, onOpenPage }) {
-  const [asking, setAsking] = useState(null); // "token" | "remove"
+  const [asking, setAsking] = useState(null); // "token" | "remove" | "restore"
+  const [restored, setRestored] = useState(null); // what it said when it took its settings back
   const change = useAction();
   const state = STATES[p.health.state] || STATES.unknown;
   const set = (what) => change.run(async () => { await changePlugin(p.id, what); onChanged(); });
@@ -193,8 +305,8 @@ function PluginCard({ plugin: p, onChanged, onToken, onOpenPage }) {
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "4px 12px", marginBottom: 10 }}>
-        <span style={uiText(12, c.textFaint)}>Address</span>
-        <span style={monoText(12, c.textPrimary, { wordBreak: "break-all" })}>{p.address}</span>
+        <span style={uiText(12, c.textFaint, { alignSelf: "center" })}>Address</span>
+        <AddressLine plugin={p} onChanged={onChanged} />
         <span style={uiText(12, c.textFaint)}>Last answered</span>
         <span style={uiText(12, c.textMuted)}>{fmtWhen(p.health.lastSeenAt, "never")}</span>
         <span style={uiText(12, c.textFaint)}>Token</span>
@@ -203,7 +315,41 @@ function PluginCard({ plugin: p, onChanged, onToken, onOpenPage }) {
             ? "none yet: Load all settings brought this plugin back without one. Make a new token and give it to the plugin."
             : `made ${fmtWhen(p.tokenCreatedAt)}, last used ${fmtWhen(p.tokenLastUsedAt, "never")}`}
         </span>
+        {(p.backup || p.canRestore) && (
+          <>
+            <span style={uiText(12, c.textFaint)}>Settings copy</span>
+            <span data-testid={`plugin-${p.id}-backup`} style={uiText(12, c.textMuted)}>
+              {p.backup
+                ? `kept with Farmhand's settings, last sent ${fmtWhen(p.backup.receivedAt)}`
+                : p.permissions.includes("stream:backup")
+                  ? "none sent yet"
+                  : "none: it needs the permission to keep one (Allow it below)"}
+            </span>
+          </>
+        )}
       </div>
+      {p.asks.length > 0 && (
+        <div data-testid={`plugin-${p.id}-asks`} style={{ border: `1px solid ${c.amber}`, borderRadius: 6, padding: "8px 10px", marginBottom: 10 }}>
+          <div style={uiText(12, c.amber, { marginBottom: 4 })}>Updated where it runs: it now also asks to</div>
+          <ul style={{ margin: "0 0 8px", paddingLeft: 20 }}>
+            {p.asks.map(({ permission, means }) => (
+              <li key={permission} style={uiText(13, c.textMuted, { lineHeight: 1.5 })}>{means}</li>
+            ))}
+          </ul>
+          <button
+            data-testid={`plugin-${p.id}-allow`} disabled={change.busy} style={toolButton(12)}
+            onClick={() => change.run(async () => { await allowPlugin(p.id); onChanged(); })}
+          >
+            <Check size={13} /> Allow
+          </button>
+          <span style={uiText(12, c.textFaint, { marginLeft: 8 })}>Its token keeps working; until then it goes on as it is.</span>
+        </div>
+      )}
+      {restored && (
+        <div data-testid={`plugin-${p.id}-restored`} style={uiText(12, c.green, { marginBottom: 10, lineHeight: 1.5 })}>
+          {p.name} took back its settings from {fmtWhen(restored.savedAt)}.{restored.note ? ` ${restored.note}` : ""}
+        </div>
+      )}
       {["unwell", "not_answering"].includes(p.health.state) && p.health.lastError && (
         <div style={uiText(12, c.amber, { marginBottom: 10, lineHeight: 1.5 })}>{p.health.lastError}</div>
       )}
@@ -237,6 +383,11 @@ function PluginCard({ plugin: p, onChanged, onToken, onOpenPage }) {
         <button onClick={() => setAsking("token")} style={toolButton(12)}>
           <KeyRound size={13} /> New token…
         </button>
+        {p.canRestore && p.backup && p.enabled && (
+          <button data-testid={`plugin-${p.id}-restore`} onClick={() => setAsking("restore")} style={toolButton(12)}>
+            Restore settings…
+          </button>
+        )}
         <button onClick={() => setAsking("remove")} style={toolButton(12, { color: c.danger, borderColor: c.danger })}>
           Remove…
         </button>
@@ -262,6 +413,22 @@ function PluginCard({ plugin: p, onChanged, onToken, onOpenPage }) {
           {p.needsToken
             ? `${p.name} has no token yet. Farmhand makes one and shows it once, to give to the plugin.`
             : `The token ${p.name} has now stops working at once. Farmhand shows the new one once: give it to the plugin and restart its container.`}
+        </ConfirmDialog>
+      )}
+      {asking === "restore" && (
+        <ConfirmDialog
+          title={`Give ${p.name} back its settings?`}
+          confirmLabel="Restore settings"
+          tone="amber"
+          onClose={() => setAsking(null)}
+          onConfirm={async () => {
+            setRestored(await restorePluginSettings(p.id));
+            onChanged();
+          }}
+        >
+          {p.name}'s own settings (its layouts, stream key and sign-in among them) are replaced by the copy Farmhand kept,
+          last sent {fmtWhen(p.backup.receivedAt)}. Use it after setting the plugin up again from scratch. A stream that's
+          live keeps going as it is.
         </ConfirmDialog>
       )}
       {asking === "remove" && (
@@ -298,7 +465,7 @@ function TokenDialog({ plugin, token, onClose }) {
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "4px 0 6px" }}>
         <div style={uiText(12, c.textFaint, { flex: 1 })}>{envFile ? `In ${envFile}:` : "In its env file:"}</div>
-        <CopyButton value={lines} testId="plugin-env-copy" />
+        <CopyValue value={lines} testId="plugin-env-copy" />
       </div>
       <pre data-testid="plugin-env-lines" style={monoText(12, c.textPrimary, { background: c.panelAlt, border: `1px solid ${c.border}`, borderRadius: 4, padding: 10, margin: "0 0 12px", overflowX: "auto" })}>
         {lines}
@@ -316,40 +483,20 @@ function TokenDialog({ plugin, token, onClose }) {
   );
 }
 
-function CopyButton({ value, testId }) {
-  const [copied, setCopied] = useState(false);
-  const [error, setError] = useState(null);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch (e) {
-      setError(`Couldn't copy it (${errorText(e)}): select it and copy it by hand.`);
-    }
-  };
+// Copy, with why it couldn't copy before it
+function CopyValue({ value, testId }) {
+  const copying = useCopy();
   return (
     <>
-      {error && <span style={uiText(12, c.amber)}>{error}</span>}
-      <button data-testid={testId} onClick={copy} style={{ ...toolButton(12), ...ui, fontSize: fs(12) }}>
-        {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? "Copied" : "Copy"}
-      </button>
+      {copying.error && <span style={uiText(12, c.amber)}>{copying.error}</span>}
+      <CopyButton copying={copying} text={value} testId={testId} />
     </>
   );
 }
 
 function Copyable({ label, value, testId }) {
-  const [copied, setCopied] = useState(false);
-  const [error, setError] = useState(null);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch (e) {
-      setError(`Couldn't copy it (${errorText(e)}): select it and copy it by hand.`);
-    }
-  };
+  const copying = useCopy();
+  const { error } = copying;
   return (
     <div style={{ marginBottom: 10 }}>
       <div style={uiText(12, c.textFaint, { marginBottom: 4 })}>{label}</div>
@@ -357,9 +504,7 @@ function Copyable({ label, value, testId }) {
         <div data-testid={testId} style={monoText(12, c.heading, { flex: 1, background: c.panelAlt, border: `1px solid ${c.border}`, borderRadius: 4, padding: "7px 10px", wordBreak: "break-all", userSelect: "all" })}>
           {value}
         </div>
-        <button onClick={copy} style={{ ...toolButton(12), ...ui, fontSize: fs(12) }}>
-          {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? "Copied" : "Copy"}
-        </button>
+        <CopyButton copying={copying} text={value} />
       </div>
       {error && <div style={uiText(12, c.amber, { marginTop: 4 })}>{error}</div>}
     </div>

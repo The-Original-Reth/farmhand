@@ -58,7 +58,7 @@ class NetworkShareOut(BaseModel):
     has_password: bool  # the password itself is never returned
     address: str  # smb://server/share or nfs://server/export
     mount_point: str
-    mounted: bool
+    mounted: bool | None  # None: not known yet (the NAS is slow to answer: SharesOut.slow)
     error: str | None
     error_kind: str | None
     files_here: int  # versions whose files are stored on this share
@@ -67,6 +67,7 @@ class NetworkShareOut(BaseModel):
 class SharesOut(BaseModel):
     shares: list[NetworkShareOut]
     capability: MountCapability
+    slow: str | None = None  # "The NAS is slow to answer…": what's shown is what's known without it (services/nas_wait.py)
 
 
 class FolderCreate(BaseModel):

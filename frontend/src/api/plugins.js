@@ -5,7 +5,7 @@
 import { API_BASE, del, jsonBody, request } from "./client.js";
 
 // { id, name, version, author, homepage, enabled, permissions, permissionsDescribed: [{ permission, means }], address,
-// onlyFromAddress, needsToken (brought back by Load all settings: no token yet), page: { menu, icon, path } | null,
+// onlyFromAddress, needsToken (brought back by Load all settings: no token yet), page: { menu, icon, path } | null, settingsPage,
 // health: { state: "running" | "unwell" | "not_answering" | "unknown" | "off", lastError, lastSeenAt, checkedAt }, createdAt,
 // tokenCreatedAt, tokenLastUsedAt }
 const normalizePlugin = (p) => ({
@@ -21,6 +21,7 @@ const normalizePlugin = (p) => ({
   onlyFromAddress: p.only_from_address,
   needsToken: !!p.needs_token,
   page: p.page || null,
+  settingsPage: p.manifest?.settings_page || null, // its settings, shown under its name on the Settings page
   // files can be sent to it from Farmhand ("Send to <label>"): { label, path, kinds: ["stl", "obj", "3mf"] } | null
   sendFiles: p.manifest?.send_files || null,
   health: {
@@ -32,11 +33,26 @@ const normalizePlugin = (p) => ({
   createdAt: p.created_at,
   tokenCreatedAt: p.token_created_at,
   tokenLastUsedAt: p.token_last_used_at,
+  // what its newer manifest asks for that it hasn't been given: [{ permission, means }] (Allow on its card), or []
+  asks: p.asks || [],
+  // the copy of its own settings Farmhand keeps: { savedAt, receivedAt, size }, or null; canRestore: it can take it back
+  backup: p.backup ? { savedAt: p.backup.saved_at, receivedAt: p.backup.received_at, size: p.backup.size } : null,
+  canRestore: !!p.can_restore,
 });
 
-// { plugins, apiVersion, permissions: [{ permission, means }] (every one there is) }
+// A plugin built into Farmhand (Stream control): { id, name, builtin: true, enabled, description, page: { menu, icon, path } }.
+// It's switched on or off with changePlugin(id, { enabled }) (answering this shape); never added, removed or given a token.
+export const normalizeBuiltinPlugin = (p) => ({ id: p.id, name: p.name, builtin: true, enabled: !!p.enabled, description: p.description, page: p.page });
+
+// { plugins, builtin (the plugins built into Farmhand), apiVersion, permissions: [{ permission, means }] (every one there is) }
 export const getPlugins = () =>
-  request("/plugins").then((r) => ({ plugins: r.plugins.map(normalizePlugin), apiVersion: r.api_version, permissions: r.permissions }));
+  request("/plugins").then((r) => ({
+    plugins: r.plugins.map(normalizePlugin), builtin: (r.builtin || []).map(normalizeBuiltinPlugin), apiVersion: r.api_version, permissions: r.permissions,
+  }));
+
+// Switch a plugin built into Farmhand on or off: its new state
+export const switchBuiltinPlugin = (id, enabled) =>
+  request(`/plugins/${encodeURIComponent(id)}`, jsonBody("PATCH", { enabled })).then(normalizeBuiltinPlugin);
 
 // The plugin at an address, before it's added: { address (tidied), manifest, permissionsDescribed, installed }
 export const previewPlugin = (address) =>
@@ -59,6 +75,15 @@ export const newPluginToken = (id) =>
     .then((r) => ({ plugin: normalizePlugin(r.plugin), token: r.token }));
 
 export const removePlugin = (id) => del(`/plugins/${encodeURIComponent(id)}`);
+
+// Grant what the plugin's newer manifest asks for (its `asks`): its token keeps working. Answers the plugin.
+export const allowPlugin = (id) => request(`/plugins/${encodeURIComponent(id)}/allow`, { method: "POST" }).then(normalizePlugin);
+
+// Give the plugin back the copy of its own settings Farmhand keeps (its settings are replaced by it):
+// { restored, savedAt, note (the plugin's own words: when they take effect) }
+export const restorePluginSettings = (id) =>
+  request(`/plugins/${encodeURIComponent(id)}/backup/restore?confirm=true`, { method: "POST" })
+    .then((r) => ({ restored: !!r.restored, savedAt: r.saved_at || null, note: r.note || null }));
 
 // Where a plugin's page is shown from: the web server passes /plugins/<id>/ on to the plugin (nginx.conf; the
 // mockup and `npm run dev` do the same)

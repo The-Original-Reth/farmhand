@@ -6,13 +6,14 @@ browser's /plugins/<id>/ here), and /plugins/farmhand-plugin.js for those pages.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..errors import NotFound, answer_errors
-from ..services.plugins import answers, pages, registry
+from ..services import stream_control
+from ..services.plugins import answers, backups, pages, registry
 from ..services.plugins import manifest as manifests
 from .common import require_confirm
 
@@ -37,14 +38,12 @@ class PluginChange(BaseModel):
     address: str | None = None  # it moved: the plugin there must be the same one
 
 
-def _already(e: registry.AlreadyInstalled):
-    raise HTTPException(status_code=409, detail=str(e)) from None
-
-
 @router.get("")
 def list_plugins(db: Session = Depends(get_db)):
     return {
         "plugins": [registry.out(p) for p in registry.all_plugins(db)],
+        # the plugins built into Farmhand (switched on or off here, never added or removed): Stream control
+        "builtin": [stream_control.entry(db)],
         "api_version": manifests.API_VERSION,
         "permissions": manifests.describe(list(manifests.PERMISSIONS)),
     }
@@ -59,20 +58,11 @@ def preview_plugin(body: PluginAddress, db: Session = Depends(get_db)):
 
 @router.post("", status_code=201)
 def install_plugin(body: PluginInstall, db: Session = Depends(get_db)):
-    with answer_errors():
-        try:
-            if body.address is not None:
-                plugin, token = registry.register_by_address(
-                    db, body.address, body.permissions, True if body.only_from_address is None else body.only_from_address,
-                )
-            elif body.manifest is not None:
-                plugin, token = registry.register(
-                    db, body.manifest, body.permissions, body.image, only_from_address=body.only_from_address,
-                )
-            else:
-                raise ValueError("Give the plugin's address, like http://192.168.10.215:8080.")
-        except registry.AlreadyInstalled as e:
-            _already(e)
+    with answer_errors(codes={registry.AlreadyInstalled: 409}):
+        plugin, token = registry.install(
+            db, body.permissions, address=body.address, manifest=body.manifest, image=body.image,
+            only_from_address=body.only_from_address,
+        )
     return {"plugin": registry.out(plugin), "token": token}
 
 
@@ -84,12 +74,18 @@ def plugin_script():
 
 @router.get("/{plugin_id}")
 def get_plugin(plugin_id: str, db: Session = Depends(get_db)):
+    if plugin_id == stream_control.ID:
+        return stream_control.entry(db)
     with answer_errors():
         return registry.out(registry.get(db, plugin_id))
 
 
 @router.patch("/{plugin_id}")
 def change_plugin(plugin_id: str, body: PluginChange, db: Session = Depends(get_db)):
+    if plugin_id == stream_control.ID:  # built in: only switched on or off
+        if body.enabled is not None:
+            stream_control.set_enabled(db, body.enabled)
+        return stream_control.entry(db)
     with answer_errors():
         return registry.out(registry.update(db, plugin_id, body.enabled, body.only_from_address, body.address))
 
@@ -99,6 +95,22 @@ def new_token(plugin_id: str, db: Session = Depends(get_db)):
     with answer_errors():
         token = registry.new_token(db, plugin_id)
         return {"plugin": registry.out(registry.get(db, plugin_id)), "token": token}
+
+
+@router.post("/{plugin_id}/allow")
+def allow_plugin(plugin_id: str, db: Session = Depends(get_db)):
+    """Grant what the plugin's newer manifest asks for (its `asks`): its token keeps working, with them added."""
+    with answer_errors():
+        return registry.out(registry.allow(db, plugin_id))
+
+
+@router.post("/{plugin_id}/backup/restore")
+def restore_plugin_settings(plugin_id: str, confirm: bool = False, db: Session = Depends(get_db)):
+    """Give the plugin back the copy of its own settings Farmhand keeps (its settings are replaced by it: 409 without
+    confirm=true). The plugin's answer, {restored, saved_at, note}; 404 with no copy, 422 saying why it couldn't be done."""
+    require_confirm(confirm, "Restoring replaces the plugin's own settings with Farmhand's copy: say confirm=true.")
+    with answer_errors():
+        return backups.restore(db, plugin_id)
 
 
 @router.delete("/{plugin_id}", status_code=204)

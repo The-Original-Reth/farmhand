@@ -24,7 +24,7 @@ export function createCore() {
   const on = (method, pattern, handler) => {
     const keys = [];
     const re = new RegExp(`^${pattern.replace(/:(\w+)/g, (_, k) => (keys.push(k), "([^/]+)"))}$`);
-    routes.push({ method, re, keys, handler });
+    routes.push({ method, pattern, re, keys, handler });
   };
 
   // ------------------------------------------------------------------ helpers shaping data like the real API
@@ -48,11 +48,13 @@ export function createCore() {
 
   const totalsFor = (p) => jobTotals(farm.jobs[p.id] || []);
   const synced = (p) => farm.connections[p.id] || {};
-  const syncedTotals = (p) => p.prusalink ? { ...totalsFor(p), total_filament_used: null } : (p.moonraker && (p.moonraker.reachable || synced(p).last_sync_at || farm.jobs[p.id]) ? totalsFor(p) : null);
+  // a Prusa printer keeps no filament total, unless it's connected through Prusa Connect: its extruder's own counter
+  const syncedTotals = (p) => p.prusalink ? { ...totalsFor(p), ...(p.statusFrom ? { total_filament_used: 238900, filament_counter: true } : { total_filament_used: null }) } : (p.moonraker && (p.moonraker.reachable || synced(p).last_sync_at || farm.jobs[p.id]) ? totalsFor(p) : null);
   const ipOf = (p) => p.wired_ip || p.wireless_ip; // wired preferred
   const moonrakerUrl = (p) => p.moonraker_url_override || (ipOf(p) ? `http://${ipOf(p)}:7125` : null);
-  const mainsailUrl = (p) => { const u = moonrakerUrl(p); return u ? `http://${new URL(u).hostname}/` : null; };
-  const prusalinkUrl = (p) => !p.prusalink ? null : p.prusalink.url || (ipOf(p) ? `http://${ipOf(p)}` : null);
+  // (a sample printer's webPage, data.js, is the mockup's stand-in for its page: mock/printerPages.js)
+  const mainsailUrl = (p) => { const u = moonrakerUrl(p); return u ? p.webPage || `http://${new URL(u).hostname}/` : null; };
+  const prusalinkUrl = (p) => !p.prusalink ? null : p.prusalink.url || p.webPage || (ipOf(p) ? `http://${ipOf(p)}` : null);
 
   const service = (p) => {
     const notes = { notes: p.serviceNotes || "", notes_revision: p.serviceNotesRevision ?? 0, notes_updated_at: p.serviceNotesUpdatedAt ?? null };
@@ -65,28 +67,41 @@ export function createCore() {
       state: !enabled ? "off" : p.serviceHoursSince >= 1500 ? "due" : "ok",
       enabled, interval_hours: 1500, hours_since: p.serviceHoursSince,
       started_at: iso(last ? farm.now - last.hoursAgoDays * DAY : farm.now - 120 * DAY),
-      last_done: last ? { done_at: iso(last.doneAt ?? farm.now - last.hoursAgoDays * DAY), printtime: 0, hours: last.hours, note: last.note } : null,
+      last_done: last ? { done_at: iso(last.doneAt ?? farm.now - last.hoursAgoDays * DAY), printtime: last.printtime ?? Math.max(0, totalsFor(p).total_print_time - p.serviceHoursSince * 3600), hours: last.hours, note: last.note } : null,
       ...notes,
     };
   };
 
+  const webUiOf = (p) => (p.prusalink ? null : p.webUi || "Mainsail");
   const printerOut = (p) => ({
     id: p.id, name: p.name, kind: p.kind, wired_ip: p.wired_ip, wireless_ip: p.wireless_ip, decommissioned: p.decommissioned,
     created_at: p.created_at, notes: p.notes || "", notes_revision: p.notesRevision ?? 0,
     notes_updated_at: p.notesUpdatedAt ?? null,
     moonraker_url: moonrakerUrl(p), moonraker_url_override: p.moonraker_url_override || null, mainsail_url: mainsailUrl(p),
+    web_ui: webUiOf(p), // "Mainsail" | "Fluidd" for a Klipper printer, as found on it; null for a Prusa
     has_moonraker_api_key: !!p.apiKey, service: service(p),
     connection_type: p.prusalink ? "prusalink" : "moonraker", prusalink_url: prusalinkUrl(p),
     prusalink_url_override: p.prusalink?.url || null, prusalink_username: p.prusalink?.username || null,
-    has_prusalink_password: !!p.prusalink?.hasPassword, camera_address: p.cameraAddress || null,
+    has_prusalink_password: !!p.prusalink?.hasPassword, status_from: (p.prusalink && p.statusFrom) || null,
+    status_from_name: p.prusalink && p.statusFrom ? (farm.plugins || []).find((x) => x.id === p.statusFrom)?.name || p.statusFrom : null,
+    status_link: p.prusalink && p.statusFrom ? "http://192.168.10.93:8080/printers/0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b" : null,
+    camera_address: p.cameraAddress || null,
+    // the Camera switch, as the real API: the choice when its IP is there, else wired, else wireless
+    camera_network: [p.cameraNetwork, "wired", "wireless"].find((n) => n && p[`${n}_ip`]) || null,
+    camera_network_choice: p.cameraNetwork || null,
     sub_printers: farm.subPrinters.filter((s) => s.printer_id === p.id).sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name, aliases, settings_copy }) => ({ id, name, aliases: aliases || [], settings_copied_from: settings_copy?.copied_from || null })),
     default_sub_printer_id: p.defaultSubPrinterId ?? null,
   });
   const modelOut = (m) => ({
     id: m.id, name: m.name, file_type: m.file_type, created_at: m.created_at, notes: m.notes, notes_revision: m.notes_revision,
     notes_updated_at: m.notes_updated_at,
-    versions: m.versions.map((v) => ({ id: v.id, version: v.version, file_path: v.file_path, thumbnail_path: v.thumbnail_path, note: v.note, uploaded_at: v.uploaded_at })),
+    versions: m.versions.map((v) => ({
+      id: v.id, version: v.version, file_path: v.file_path, thumbnail_path: v.thumbnail_path, note: v.note, uploaded_at: v.uploaded_at,
+      // as the real one: changes when the preview is redrawn (its file's time there), 0 with no preview
+      thumbnail_rev: v.thumbnail_path ? v.thumbnail_rev ?? 1 : 0,
+    })),
   });
+  const modelVersion = (id, v) => model(id).versions.find((x) => x.version === Number(v)) || fail404("Source model version not found");
   const versionOut = (v) => {
     const { thumb, ...rest } = v;
     const sub = farm.subPrinters.find((s) => s.id === v.sub_printer_id);
@@ -143,11 +158,11 @@ export function createCore() {
   const projectsDefault = () =>
     farm.storage.stl.startsWith("/data/storage/") ? "/data/storage/projects" : farm.storage.stl.replace(/\/[^/]*$/, "") + "/Projects";
   const capability = { ok: true, smb: true, nfs: true, message: null, smb_message: null, nfs_message: null };
-  const png = (slug) => (slug ? readFileSync(join(FIXTURES, "thumbs", `${slug.startsWith("stl-") ? slug : `3mf-${slug}`}.png`)) : null);
+  const png = (slug) => (slug ? readFileSync(join(FIXTURES, "thumbs", `${/^(stl|pic)-/.test(slug) ? slug : `3mf-${slug}`}.png`)) : null);
   // a fresh sample farm, e.g. after trying deletes (the same object: every part keeps using it)
   const resetFarm = () => {
     for (const key of Object.keys(farm)) delete farm[key];
     Object.assign(farm, buildFarm());
   };
-  return { farm, routes, on, printer, model, bundle, version, requireConfirm, fail404, totalsFor, synced, syncedTotals, ipOf, moonrakerUrl, mainsailUrl, prusalinkUrl, service, printerOut, modelOut, versionOut, versionDetail, bundleOut, saveNotes, liveJob, runningJob, reachMoonraker, location, projectsDefault, capability, png, resetFarm };
+  return { farm, routes, on, printer, model, bundle, version, requireConfirm, fail404, totalsFor, synced, syncedTotals, ipOf, moonrakerUrl, mainsailUrl, webUiOf, prusalinkUrl, service, printerOut, modelOut, modelVersion, versionOut, versionDetail, bundleOut, saveNotes, liveJob, runningJob, reachMoonraker, location, projectsDefault, capability, png, resetFarm };
 }

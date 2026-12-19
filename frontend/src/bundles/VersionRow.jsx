@@ -4,6 +4,7 @@ import { c, fs, mono, ui } from "../theme.js";
 import { monoText, uiText } from "../styles.js";
 import { bundle3mfUrl, deleteBundleVersion, deleteSourceModelVersion, sourceModelDownloadUrl } from "../api.js";
 import { useData } from "../data.jsx";
+import { usePhone } from "../hooks/useMediaQuery.js";
 
 import { VersionStar } from "./VersionStar.jsx";
 import { subPrinterName } from "../printers/SubPrinters.jsx";
@@ -14,11 +15,14 @@ import { Badge, DownloadButton, Thumb, TrashButton } from "../components/common/
 import { AddToProjectButton } from "../projects/AddToProject.jsx";
 import { SendButton } from "../plugins/sendFiles.jsx";
 
-export function VersionRow({ ver, isLatest, showFileStatus, bundle, model, compareSelection = [], onToggleCompare }) {
+// compact: the 3MF card it is in is too narrow for its columns, so it wraps as it does on a phone
+export function VersionRow({ ver, isLatest, showFileStatus, bundle, model, compact = false, compareSelection = [], onToggleCompare }) {
   const { refresh, printers } = useData();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const subPrinter = showFileStatus && bundle ? subPrinterName(printers, bundle, ver) : null;
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const phone = usePhone();
+  const wrap = phone || compact;
 
   const isBundleRow = showFileStatus && !!bundle; // a 3MF version
   const isModelRow = !showFileStatus && !!model; // an STL/OBJ/STEP version
@@ -29,23 +33,29 @@ export function VersionRow({ ver, isLatest, showFileStatus, bundle, model, compa
       data-testid="version-row"
       data-version={ver.v}
       style={{
-        display: "grid",
-        gridTemplateColumns: showFileStatus
-          ? "36px 24px 60px 90px 1fr 110px 104px 240px"
-          : "24px 60px 90px 1fr auto", // a model's newest version also has Add to project
+        // on a phone (or a narrow card), a wrapping line instead of columns: the picture, star, version and date, then the
+        // note, then the rest
+        ...(wrap
+          ? { display: "flex", flexWrap: "wrap", columnGap: 10, rowGap: 6 }
+          : {
+              display: "grid",
+              gridTemplateColumns: showFileStatus
+                ? "36px 24px 60px 90px 1fr 110px 104px 240px"
+                : "24px 60px 90px 1fr auto", // a model's newest version also has Add to project
+              gap: 8,
+            }),
         alignItems: "center",
-        padding: "9px 16px",
+        padding: phone ? "9px 12px" : "9px 16px",
         borderTop: isLatest ? "none" : `1px solid ${c.border}`,
-        gap: 8,
       }}
     >
-      {showFileStatus && <Thumb src={ver.thumb} size={36} plateGrid />}
+      {showFileStatus && <Thumb src={ver.thumb} size={36} plateGrid zoom />}
       <div>{isBundleRow && <VersionStar bundle={bundle} ver={ver} />}</div>
       <div style={monoText(13, isLatest ? c.heading : c.textPrimary)}>
         v{ver.v}
       </div>
       <div style={monoText(12, c.textMuted)}>{ver.date}</div>
-      <div style={{ minWidth: 0 }}>
+      <div style={{ minWidth: 0, ...(wrap && { flexBasis: "100%" }) }}>
         <div style={uiText(13, ver.note ? c.textMuted : c.textFaint)}>
           {ver.note || "—"}
         </div>
@@ -66,7 +76,7 @@ export function VersionRow({ ver, isLatest, showFileStatus, bundle, model, compa
           )}
         </div>
       )}
-      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 6 }}>
+      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 6, ...(wrap && { marginLeft: "auto" }) }}>
         {isBundleRow && ver.full && <SendButton testId="version-send" fileRef={`3mf:${ver.id}`} kind="3mf" size={11} style={{ padding: "4px 8px" }} />}
         {isBundleRow && (
           <button

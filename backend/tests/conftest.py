@@ -18,18 +18,42 @@ from app.database import Base, get_db
 from app.main import app
 from app import mounts, printer_links
 from app.services import printer_go2rtc as printer_go2rtc_module
+from app.services import printer_ssh
 from app.services.moonraker import client as mr_client
+from app.services.plugins import remote
 from app.services.prusalink import client as pl_client
 
 from .fake_moonraker import FakeMoonraker, FakePrinterGo2rtc
 from .fake_nas import FakeNas
 from .fake_prusalink import FakePrusaLink
+from .fake_ssh import FakePi
+
+
+@pytest.fixture(autouse=True)
+def printer_pi(monkeypatch):
+    """Every printer's Pi as SSH reaches it (tests/fake_ssh.py): never the real ssh. It refuses Farmhand's key until a
+    test sets accepts_key."""
+    pi = FakePi()
+    monkeypatch.setattr(printer_ssh, "runner", pi)
+    return pi
 
 
 @pytest.fixture(autouse=True)
 def _no_remembered_addresses(monkeypatch):
     """Where each printer last answered is forgotten between tests: every test's database starts its ids over."""
     monkeypatch.setattr(printer_links, "_answered", {})
+
+
+def _nothing_answers(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("nothing answers in the tests", request=request)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_plugins(monkeypatch):
+    """A plugin's address is never looked up for real (a made-up name like http://stream:8080 takes seconds to fail on
+    some machines): nothing answers there, as when nothing runs at an address, until a test sets remote.transport to
+    a fake plugin (tests/fake_plugin.py)."""
+    monkeypatch.setattr(remote, "transport", httpx.MockTransport(_nothing_answers))
 
 
 # Tests of POSIX behaviour (file permissions, "/" paths, real mounts) only mean something on Linux, where Farmhand
@@ -59,6 +83,7 @@ def db_session(monkeypatch):
     from app import config
 
     monkeypatch.setattr(config.settings, "storage_root", tmp_storage)
+    monkeypatch.setattr(config.settings, "storage_browse_root", "")  # see api
 
     storage.reset()
     yield session
@@ -77,6 +102,9 @@ def api(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, future=True)
     monkeypatch.setattr(config.settings, "storage_root", str(tmp_path / "storage"))
+    # The browse root follows storage_root (its parent), whatever the environment says: inside Farmhand's container
+    # FARMHAND_STORAGE_BROWSE_ROOT is /data, which would refuse every folder a test chooses under tmp_path.
+    monkeypatch.setattr(config.settings, "storage_browse_root", "")
     storage.reset()
 
     def override():
@@ -124,9 +152,11 @@ def sample_3mf_paths():
 
 
 @pytest.fixture()
-def moonraker(monkeypatch):
-    """A Klipper printer's Moonraker (tests/fake_moonraker.py), answering every address Farmhand asks."""
+def moonraker(monkeypatch, printer_pi):
+    """A Klipper printer's Moonraker (tests/fake_moonraker.py), answering every address Farmhand asks. Its Pi's files
+    are printer_pi's (what SSH sees)."""
     f = FakeMoonraker()
+    f.pi_files = printer_pi.files
     monkeypatch.setattr(mr_client, "transport", httpx.MockTransport(f.handle))
     return f
 
@@ -193,3 +223,12 @@ def other_farmhand():
     db.close()
 
 
+
+
+@pytest.fixture(autouse=True)
+def _no_stray_file_reads(monkeypatch):
+    """A printed file read in the background (prusalink/printed_filament.py) is dropped unless a test runs it inline
+    (its inline_reads fixture): a thread left reading after its test ends finds the test's database gone."""
+    from app.services.prusalink import printed_filament
+
+    monkeypatch.setattr(printed_filament, "run_in_background", lambda work: None)

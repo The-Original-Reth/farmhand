@@ -16,12 +16,12 @@ export const monthIn = (month, key, by) => (by === "year" ? month.startsWith(key
 // they started; the whole printer from its meter's rise; the month of the first reading marked partial), and a year
 // is its months added up.
 export function energyByPeriod({ months }, by) {
-  if (by !== "year") return months.map((m) => ({ key: m.key, prints: m.prints, printCount: m.print_count, whole: m.whole, partial: m.partial }));
+  if (by !== "year") return months.map((m) => ({ key: m.key, prints: m.prints, printCount: m.printCount, whole: m.whole, partial: m.partial }));
   const rows = {};
   for (const m of months) {
     const r = (rows[m.key.slice(0, 4)] ??= { key: m.key.slice(0, 4), prints: 0, printCount: 0, whole: null, partial: false });
     r.prints += m.prints;
-    r.printCount += m.print_count;
+    r.printCount += m.printCount;
     if (m.whole != null) r.whole = (r.whole ?? 0) + m.whole;
     r.partial ||= m.partial;
   }

@@ -8,23 +8,68 @@ const defaultApiBase = `${window.location.protocol}//${window.location.hostname}
 
 export const API_BASE = import.meta.env.VITE_API_BASE || defaultApiBase;
 
+// A failed answer as the error thrown: the backend's own words (its detail) when it gave them, else the status
+const httpError = (status, statusText, body) => {
+  let detail = `${status} ${statusText}`;
+  if (body?.detail) detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+  const error = new Error(detail);
+  error.status = status;
+  error.body = body;
+  return error;
+};
+
+// options.onProgress (an upload): sent with sendWithProgress below, which says how far along it is
 export async function request(path, options = {}) {
+  if (options.onProgress) return sendWithProgress(path, options);
   const res = await fetch(`${API_BASE}${path}`, options);
   if (!res.ok) {
-    let detail = `${res.status} ${res.statusText}`;
     let body = null;
     try {
       body = await res.json();
-      if (body?.detail) detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
     } catch {
       /* non-JSON error body */
     }
-    const error = new Error(detail);
-    error.status = res.status;
-    error.body = body;
-    throw error;
+    throw httpError(res.status, res.statusText, body);
   }
   return res.status === 204 ? null : res.json();
+}
+
+// The error an upload stopped with Cancel throws (error.cancelled)
+export const cancelledError = () => Object.assign(new Error("Upload cancelled."), { name: "AbortError", cancelled: true });
+
+// An upload that says how far along it is: fetch can't, so it goes with XMLHttpRequest, answering and failing exactly
+// as request() does. onProgress({ loaded, total }) as the body goes out (bytes of the whole request), then
+// onProgress({ loaded: total, total, sent: true }) once all of it is sent and the server is still saving it.
+// options.signal (an AbortController's) stops it: it fails with cancelledError().
+function sendWithProgress(path, { method = "GET", headers, body, signal, onProgress }) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(cancelledError());
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, `${API_BASE}${path}`);
+    for (const [name, value] of Object.entries(headers || {})) xhr.setRequestHeader(name, value);
+    let total = 0;
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) total = e.total;
+      onProgress({ loaded: e.loaded, total });
+    };
+    xhr.upload.onload = () => onProgress({ loaded: total, total, sent: true });
+    xhr.onload = () => {
+      let parsed = null;
+      let parseError = null;
+      try {
+        parsed = xhr.status === 204 ? null : JSON.parse(xhr.responseText);
+      } catch (e) {
+        parseError = e; // non-JSON body
+      }
+      if (xhr.status < 200 || xhr.status >= 300) reject(httpError(xhr.status, xhr.statusText, parsed));
+      else if (parseError) reject(parseError);
+      else resolve(parsed);
+    };
+    xhr.onerror = () => reject(new TypeError("Failed to fetch")); // as fetch says when the API can't be reached
+    xhr.onabort = () => reject(cancelledError());
+    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(body);
+  });
 }
 
 // The words to show for a failed request (or anything else that went wrong)
@@ -37,11 +82,12 @@ export const jsonBody = (method, data) => ({
   body: JSON.stringify(data),
 });
 
-// A request whose body is a form (files and text fields). Fields left undefined aren't sent.
-export const formBody = (method, fields) => {
+// A request whose body is a form (files and text fields). Fields left undefined aren't sent. transfer: an upload's
+// { onProgress, signal } (hooks/useUpload.js), so it says how far along it is and can be cancelled.
+export const formBody = (method, fields, transfer) => {
   const form = new FormData();
   for (const [name, value] of Object.entries(fields)) if (value !== undefined) form.append(name, value);
-  return { method, body: form };
+  return { method, body: form, ...transfer };
 };
 
 // A delete. The API refuses deletes without confirm=true; the UI's own confirmation

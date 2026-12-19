@@ -4,6 +4,7 @@ renaming one, and deleting a version or a whole 3MF.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from sqlalchemy import select
@@ -14,6 +15,7 @@ from ...config import settings
 from ...models import Bundle, BundleVersion
 from ...names import clean_file_name
 from ...parsers.gcode import GCODE_EXTENSIONS, printer_profile
+from .. import printer_service
 from .marks import star_newest_if_none
 from .queries import require_bundle, require_version
 
@@ -93,10 +95,21 @@ def known_profiles(bundle: Bundle) -> set[str]:
     return {bundle.printer.name} | {v.printer_profile_name for v in bundle.versions if v.printer_profile_name}
 
 
-def check_gcode_printer(file_obj, filename: str | None, allowed: set[str], printer_name: str) -> None:
+def fits_printer(db: Session, bundle: Bundle, sliced_for: str) -> bool:
+    """
+    Whether a file sliced for that printer profile can go in this 3MF: one of its known_profiles, or any other that
+    means its printer (another preset of it, or a printer that became one of its printer profiles).
+    """
+    if sliced_for in known_profiles(bundle):
+        return True
+    printer = printer_service.find_by_profile_name(db, sliced_for)
+    return printer is not None and printer.id == bundle.printer_id
+
+
+def check_gcode_printer(file_obj, filename: str | None, fits: Callable[[str], bool], printer_name: str) -> None:
     """A G-code sliced for another printer is refused. One whose printer can't be read is taken as it is."""
     sliced_for = printer_profile(file_obj, filename)
-    if sliced_for and sliced_for not in allowed:
+    if sliced_for and not fits(sliced_for):
         raise ValueError(wrong_printer("G-code", sliced_for, printer_name))
 
 
@@ -108,7 +121,7 @@ def attach_gcode(db: Session, version_id: int, file_obj, filename: str) -> Bundl
     check_gcode_name(filename)
     if not version.full_files_retained or not version.threemf_path:
         raise ValueError("This version's files were pruned, so it can't be given a G-code any more")
-    check_gcode_printer(file_obj, filename, known_profiles(version.bundle), version.bundle.printer.name)
+    check_gcode_printer(file_obj, filename, lambda name: fits_printer(db, version.bundle, name), version.bundle.printer.name)
     old = version.gcode_path
     new = storage.save_upload(Path(version.threemf_path).parent, filename, file_obj)
     version.gcode_path = new

@@ -194,3 +194,92 @@ def test_a_sub_component_goes_with_its_stl(api):
     other = _upload(api, pid, in_models=False, name="Gill.stl", component="Head").json()
     api.delete(f"/projects/{pid}", params={"confirm": "true"}).raise_for_status()
     assert other["stl_files"][0]["component"] == "Head"
+
+
+# ------------------------------------------------------------------ moving several STLs at once
+
+
+def _move(api, pid, items, component):
+    return api.post(f"/projects/{pid}/stl/move", json={"items": items, "component": component})
+
+
+def test_several_stls_are_moved_into_a_sub_component_at_once(api, monkeypatch):
+    pid = _project(api)
+    fin = _upload(api, pid, in_models=False, name="Fin.stl").json()["stl_files"][0]["id"]
+    tail = _upload(api, pid, in_models=False, name="Tail.stl", component="Body").json()["stl_files"][1]["id"]
+    frog = _model(api, "Frog.stl")
+    api.put(f"/projects/{pid}/source-models/{frog}").raise_for_status()
+    paths_before = {v["filename"] for f in api.get(f"/projects/{pid}").json()["stl_files"] for v in f["versions"]}
+
+    # no file is opened, copied or renamed: only the database changes (quick on a slow share)
+    touched = []
+    for name in ("move_file", "save_upload", "copy_verified", "delete_files"):
+        monkeypatch.setattr(storage, name, lambda *a, _n=name, **k: touched.append(_n))
+    r = _move(api, pid, [{"kind": "stl", "id": fin}, {"kind": "stl", "id": tail}, {"kind": "model", "id": frog}], " Body / Fins ")
+    assert r.status_code == 200
+    body = r.json()
+    assert [(m["kind"], m["name"]) for m in body["moved"]] == [("stl", "Fin ver 1.stl"), ("stl", "Tail ver 1.stl"), ("model", "Frog.stl")]
+    assert body["skipped"] == []
+    p = body["project"]
+    assert {f["component"] for f in p["stl_files"]} == {"Body/Fins"}
+    assert p["source_models"][0]["component"] == "Body/Fins"
+    assert {v["filename"] for f in p["stl_files"] for v in f["versions"]} == paths_before
+    assert touched == []
+
+    # and back to the project's top level
+    p = _move(api, pid, [{"kind": "stl", "id": fin}, {"kind": "model", "id": frog}], None).json()["project"]
+    assert [f["component"] for f in p["stl_files"]] == [None, "Body/Fins"]
+    assert p["source_models"][0]["component"] is None
+
+
+def test_a_move_skips_and_says_what_is_already_there_or_would_clash(api):
+    pid = _project(api)
+    _upload(api, pid, in_models=False, name="Fin.stl", component="Fins")  # already in Fins
+    there = api.get(f"/projects/{pid}").json()["stl_files"][0]["id"]
+    clash = _upload(api, pid, in_models=False, name="FIN.stl").json()["stl_files"][1]["id"]  # same name, other case
+    a = _upload(api, pid, in_models=False, name="Wing.stl").json()["stl_files"][2]["id"]
+    b = _upload(api, pid, in_models=False, name="Wing.stl", component="Spare").json()["stl_files"][3]["id"]
+    ok = _upload(api, pid, in_models=False, name="Nose.stl").json()["stl_files"][4]["id"]
+
+    items = [{"kind": "stl", "id": i} for i in (there, clash, a, b, ok)]
+    body = _move(api, pid, items, "Fins").json()
+    assert [m["id"] for m in body["moved"]] == [a, ok]
+    reasons = {s["id"]: s["reason"] for s in body["skipped"]}
+    assert reasons[there] == "It's already in Fins."
+    assert reasons[clash] == "Another STL called Fin ver 1.stl is already in Fins."
+    assert reasons[b] == "Another STL called Wing ver 1.stl is already in Fins."  # two picked of one name: the first goes
+    comps = {f["id"]: f["component"] for f in body["project"]["stl_files"]}
+    assert comps == {there: "Fins", clash: None, a: "Fins", b: "Spare", ok: "Fins"}  # nothing replaced
+
+    body = _move(api, pid, [{"kind": "stl", "id": a}], "")  # top level: Wing is fine there now
+    assert body.json()["moved"][0]["id"] == a
+
+
+def test_a_move_reports_an_stl_that_is_gone_and_moves_the_rest(api):
+    pid, other = _project(api), _project(api, "Other")
+    keep = _upload(api, pid, in_models=False, name="Fin.stl").json()["stl_files"][0]["id"]
+    gone = _upload(api, pid, in_models=False, name="Tail.stl").json()["stl_files"][1]["id"]
+    elsewhere = _upload(api, other, in_models=False, name="Other.stl").json()["stl_files"][0]["id"]
+    api.delete(f"/projects/{pid}/stl/{gone}", params={"confirm": "true"}).raise_for_status()
+    frog = _model(api)  # in Models, but not used by this project
+
+    items = [{"kind": "stl", "id": keep}, {"kind": "stl", "id": gone}, {"kind": "stl", "id": elsewhere}, {"kind": "model", "id": frog}]
+    body = _move(api, pid, items, "Fins").json()
+    assert [m["id"] for m in body["moved"]] == [keep]
+    assert [(s["id"], s["reason"]) for s in body["skipped"]] == [
+        (gone, "It isn't in this project any more."),
+        (elsewhere, "It isn't in this project any more."),
+        (frog, "It isn't in this project any more."),
+    ]
+    assert api.get(f"/projects/{other}").json()["stl_files"][0]["component"] is None  # another project's: untouched
+
+
+def test_a_move_is_checked_before_anything_changes(api):
+    pid = _project(api)
+    fin = _upload(api, pid, in_models=False, name="Fin.stl").json()["stl_files"][0]["id"]
+    assert _move(api, pid, [], "Fins").status_code == 422
+    assert _move(api, pid, [{"kind": "stl", "id": fin}], "x" * 201).status_code == 422
+    assert _move(api, pid, [{"kind": "cad", "id": fin}], "Fins").status_code == 422
+    assert _move(api, pid, [{"kind": "stl", "id": fin}] * 501, "Fins").status_code == 422
+    assert _move(api, 999, [{"kind": "stl", "id": fin}], "Fins").status_code == 404
+    assert api.get(f"/projects/{pid}").json()["stl_files"][0]["component"] is None

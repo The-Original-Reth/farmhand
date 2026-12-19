@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { Check, ChevronDown, ChevronRight, Copy, Download } from "lucide-react";
+import { ChevronDown, ChevronRight, Download } from "lucide-react";
 import { c, fs, ui } from "../theme.js";
-import { errorText } from "../api.js";
+import { CopyButton, useCopy } from "../components/common/CopyButton.jsx";
 import { foldHeading, monoText, panelBox, toolButton, uiText } from "../styles.js";
 // The plugins' own compose files, the same as plugins/<id>/docker-compose.yml (each plugin's tests check they match)
 import streamCompose from "./compose/stream.yml?raw";
 import helloCompose from "./compose/hello.yml?raw";
+import prusaConnectCompose from "./compose/prusa-connect.yml?raw";
+// The Twitch Stream plugin's own repository's docker-compose.yml, copied by hand
+import twitchCompose from "./compose/twitch.yml?raw";
 
 // How to run a plugin in a Docker container of its own, on this machine or another one: the steps, for any plugin.
 // The plugins in Farmhand's own repository (plugins/<id>/) that have a compose file get theirs filled in: their folder,
@@ -16,7 +19,7 @@ const RAW = (id) => `https://raw.githubusercontent.com/The-Original-Reth/farmhan
 const kbd = (text) => <code style={monoText(12, c.heading)}>{text}</code>;
 
 // plugin id -> what the guide fills in for it. Its folder is /opt/farmhand-<id> and its env file <id>.env, as its
-// compose file says.
+// compose file says. `raw`: where its compose file is fetched from, when it isn't in Farmhand's own repository.
 export const GUIDED_PLUGINS = {
   stream: {
     name: "YouTube Stream",
@@ -39,6 +42,37 @@ export const GUIDED_PLUGINS = {
           over the Stream page set-up this Farmhand saved before Stream became a plugin (its settings, layouts, stream key
           and YouTube sign-in).
         </div>
+        <div>
+          The Twitch Stream plugin can run beside it on the same machine (on port {kbd("8081")}): choose Twitch Stream above.
+        </div>
+      </>
+    ),
+  },
+  twitch: {
+    name: "Twitch Stream",
+    port: 8081,
+    compose: twitchCompose,
+    raw: "https://raw.githubusercontent.com/The-Original-Reth/farmhand-twitch-plugin/main/docker-compose.yml",
+    notes: (
+      <>
+        <div>
+          <b>Beside YouTube.</b> It's a plugin of its own, separate from YouTube Stream: its own layout, cameras, pictures
+          and music, and its own Twitch stream key. Both can run on the same machine at the same time, each in its own
+          folder: Twitch uses port {kbd("8081")} so YouTube keeps {kbd("8080")}.
+        </div>
+        <div>
+          <b>The stream folder.</b> Its pictures, slideshows and music: set a save location on the NAS in its settings
+          (on Farmhand's Settings page, under its name), or, in the compose file, change {kbd("./media")} to a folder
+          on that machine.
+        </div>
+        <div>
+          <b>An NVIDIA card.</b> To compress the stream on the card and leave the processor for the cameras, remove the #
+          signs in its NVIDIA part. The machine needs the NVIDIA driver's libraries (on a Proxmox container, at the host's
+          driver version).
+        </div>
+        <div>
+          Once it's added, <b>Twitch</b> appears in Farmhand's menu after Monitor, right after YouTube.
+        </div>
       </>
     ),
   },
@@ -53,6 +87,24 @@ export const GUIDED_PLUGINS = {
       </div>
     ),
   },
+  "prusa-connect": {
+    name: "Prusa Connect",
+    port: 8085,
+    compose: prusaConnectCompose,
+    notes: (
+      <>
+        <div>
+          <b>Where to run it.</b> Any machine that reaches both Farmhand and the farm's Prusa Connect server; beside
+          Prusa Connect is simplest.
+        </div>
+        <div style={{ marginTop: 6 }}>
+          <b>After adding it.</b> Open its page in Farmhand, type Prusa Connect's address and pair it (Prusa Connect
+          shows a short code to approve). Then edit each Prusa printer and set its <b>Connection</b> to
+          Prusa Connect: its status and the prints you send it then go through Prusa Connect, never its PrusaLink.
+        </div>
+      </>
+    ),
+  },
 };
 const OTHER = "other";
 
@@ -62,24 +114,13 @@ const code = () => monoText(12, c.heading, {
 });
 const step = uiText(13, c.textPrimary, { lineHeight: 1.5 });
 
-function CopyButton({ text, testId }) {
-  const [copied, setCopied] = useState(false);
-  const [error, setError] = useState(null);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text); // only on https or this computer's own address
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch (e) {
-      setError(`Couldn't copy it (${errorText(e)}): select it and copy it by hand.`);
-    }
-  };
+// Copy, with why it couldn't copy after it
+function CopyText({ text, testId }) {
+  const copying = useCopy();
   return (
     <>
-      <button type="button" data-testid={testId} onClick={copy} style={{ ...toolButton(12), ...ui, fontSize: fs(12) }}>
-        {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? "Copied" : "Copy"}
-      </button>
-      {error && <span style={uiText(12, c.amber)}>{error}</span>}
+      <CopyButton copying={copying} text={text} testId={testId} />
+      {copying.error && <span style={uiText(12, c.amber)}>{copying.error}</span>}
     </>
   );
 }
@@ -89,7 +130,7 @@ function Command({ text }) {
   return (
     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
       <pre style={{ ...code(), flex: 1, minWidth: 0 }}>{text}</pre>
-      <CopyButton text={text} />
+      <CopyText text={text} />
     </div>
   );
 }
@@ -156,7 +197,7 @@ export function RunPluginGuide() {
                 <>
                   Put {plugin.name}'s compose file (below) in that folder as {kbd("docker-compose.yml")}: Download it, or
                   fetch it there:
-                  <Command text={`sudo curl -fsSLo docker-compose.yml ${RAW(chosen)}`} />
+                  <Command text={`sudo curl -fsSLo docker-compose.yml ${plugin.raw || RAW(chosen)}`} />
                 </>
               ) : (
                 <>Put the plugin's {kbd("docker-compose.yml")} in that folder, from the plugin's own instructions.</>
@@ -190,7 +231,7 @@ export function RunPluginGuide() {
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <div style={uiText(13, c.heading, { fontWeight: 600, flex: 1 })}>{plugin.name}'s docker-compose.yml</div>
-                <CopyButton text={plugin.compose} testId="run-plugin-compose-copy" />
+                <CopyText text={plugin.compose} testId="run-plugin-compose-copy" />
                 <button
                   type="button" data-testid="run-plugin-compose-download" onClick={() => download(plugin.compose)}
                   style={{ ...toolButton(12), ...ui, fontSize: fs(12) }}

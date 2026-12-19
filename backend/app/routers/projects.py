@@ -1,16 +1,21 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
+import os
+
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..errors import answer_errors
-from ..schemas.project import BomOut, FileOrder, FolderIn, PartIn, PartUpdate, ProjectIn, ProjectOut, StlChange
+from ..schemas.project import (
+    BomOut, FileOrder, FolderIn, PartIn, PartUpdate, ProjectIn, ProjectOut, StlChange, StlMove, StlMoveOut,
+)
 from ..services import project_files, project_parts, project_scan, project_service
 from ..services.project_files import CAD, DOC, STL, THREEMF, Kind
 from ..services.project_service import out
-from .common import preview_response, require_confirm, require_readable
+from .. import storage
+from .common import PICTURE_TYPES, SVG_HEADERS, preview_response, require_confirm, require_readable
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -42,11 +47,8 @@ def scan_folder(path: str = Query(..., description="The folder whose subfolders 
 def import_folder(payload: FolderIn, db: Session = Depends(get_db)):
     """Make a project from one folder, its files copied in by kind: {project_id, name, files, warnings}. 409 when a
     project of that name is here already; 503 if the project files folder isn't there."""
-    with answer_errors():
-        try:
-            return project_scan.import_folder(db, payload.path)
-        except project_scan.ProjectExists as e:  # a ValueError: answered here, before it would be a 422
-            raise HTTPException(status_code=409, detail=str(e)) from None
+    with answer_errors(codes={project_scan.ProjectExists: 409}):
+        return project_scan.import_folder(db, payload.path)
 
 
 @router.post("/scan-projects-folder")
@@ -120,6 +122,21 @@ def set_stl_counts(project_id: int, file_id: int, payload: StlChange, db: Sessio
     """How many prints of one of its own STLs the project needs and has, and the sub-component it's in."""
     with answer_errors():
         return out(project_service.set_counts(db, project_id, "stl", file_id, **_change(payload)))
+
+
+@router.post("/{project_id}/stl/move", response_model=StlMoveOut)
+def move_stls(project_id: int, payload: StlMove, db: Session = Depends(get_db)):
+    """
+    Put several STLs (models it uses and its own) in one sub-component at once (component blank or null: the project's
+    top level). {project, moved: [{kind, id, name}], skipped: [{kind, id, name, reason}]}: one already there, or whose
+    name another STL there has already, is skipped and said, never replaced. Only the database changes (the files stay
+    where they are). 422 for none sent, more than 500, or a bad sub-component name.
+    """
+    with answer_errors():
+        project, moved, skipped = project_service.move_stls(
+            db, project_id, [i.model_dump() for i in payload.items], payload.component
+        )
+        return {"project": out(project), "moved": moved, "skipped": skipped}
 
 
 @router.delete("/{project_id}/source-models/{source_model_id}", response_model=ProjectOut)
@@ -250,18 +267,21 @@ def _file_routes(kind: Kind) -> None:
         return FileResponse(v.file_path, filename=v.filename)
 
     @router.get(f"{base}/versions/{{version}}/view", name=f"view_{kind.key}_version")
-    def view(project_id: int, file_id: int, version: int, db: Session = Depends(get_db)):
+    def view(project_id: int, file_id: int, version: int, request: Request, db: Session = Depends(get_db)):
         """
         The file to open in the browser (a PDF, a picture, a text file shows there; anything else downloads). Sandboxed:
-        an uploaded web page or SVG is shown, but nothing in it runs.
+        an uploaded web page or SVG is shown, but nothing in it runs. A picture is always sent as the kind of picture it
+        is (the page shows it full size), and asked for with ?r=<its revision> the browser may keep it, so it's read
+        from the share once.
         """
         with answer_errors():
             v = project_files.require_version(db, kind, project_id, file_id, version)
         require_readable(v.file_path)
-        return FileResponse(
-            v.file_path, filename=v.filename, content_disposition_type="inline",
-            headers={"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"},
-        )
+        picture = PICTURE_TYPES.get(os.path.splitext(v.filename)[1].lower())
+        headers = SVG_HEADERS if picture == "image/svg+xml" else {"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"}
+        if picture:
+            headers = {**headers, **storage.preview_cache_headers(request.query_params)}
+        return FileResponse(v.file_path, filename=v.filename, media_type=picture, content_disposition_type="inline", headers=headers)
 
     @router.get(f"{base}/versions/{{version}}/preview", name=f"{kind.key}_version_preview")
     def preview(project_id: int, file_id: int, version: int, request: Request, db: Session = Depends(get_db)):

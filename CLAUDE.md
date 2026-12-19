@@ -12,6 +12,7 @@ behaviour changes, since past commits do.
 
 ```bash
 docker compose up --build                 # everything: web :3636, API :4545 (/docs), Postgres :2727
+sudo sh update.sh                         # installs/updates: git pull, then pulls the GHCR images of this commit
 docker compose exec api python -m app.seed  # load sample farm (needs files in backend/seed_data/)
 
 cd backend && python -m pytest -q         # backend tests (in-memory SQLite, no Postgres needed)
@@ -22,8 +23,15 @@ cd frontend && npm run mock               # real UI on a fake in-memory backend,
 cd frontend && VITE_API_BASE=http://localhost:4545 npm run dev   # UI against a local API
 cd frontend && npm run build              # the only frontend "test"; there is no linter or unit test suite
 cd frontend && npm run check:themes       # WCAG AA contrast check of every palette in src/palettes.js
+cd frontend && npm run check:mock         # the mock answers every real route (mock/api-routes.json)
+cd backend && python -m app.api_routes    # after adding/changing a route: rewrite mock/api-routes.json
 cd frontend && npm run export:palettes    # after changing a palette: the backend's copy plugins are given
 ```
+
+Images: `.github/workflows/images.yml` publishes `ghcr.io/the-original-reth/farmhand-api` and `farmhand-web`
+(amd64 + arm64) on each push to main after `tests.yml` (called from it) passes, tagged `sha-<7>`, `main`, `latest`;
+`update.sh` writes `FARMHAND_TAG=sha-<7>` of the checkout to `.env` and builds locally when that tag isn't published.
+Keep `backend/Dockerfile`'s packages and `requirements.txt` installable on arm64 (gmsh is amd64-only, by a marker).
 
 Some backend tests are POSIX-only (`posix_only` marker in `tests/conftest.py`) and parser tests skip when the
 real sample 3MFs aren't present.
@@ -50,28 +58,52 @@ the folders has is brought in only by Load all settings or Scan projects, never 
 
 **Plugins** (`docs/plugins.md`): other people's containers, on this machine or another on the LAN, read Farmhand only
 through the versioned plugin API (`routers/plugin_api.py`, `/plugin-api/v1/` on the API port, Bearer token,
-a permission per endpoint, optionally only from the plugin's address, rate-limited per token). It only reads, except a
-slicer plugin's `library:write` (filing its 3MF) and `prints:send` (a G-code to a printer), in `services/plugins/library.py`;
-its manifest's `send_files` puts **Send to <label>** on models, 3MFs and project files (`src/plugins/sendFiles.jsx`), which
-opens its page with the files' refs. Farmhand never starts or
+a permission per endpoint, optionally only from the plugin's address, rate-limited per token: those checks are
+`routers/plugin_auth.py`, what plugins send `schemas/plugin_api.py`). It only reads, except
+a slicer plugin's `library:write` (filing its 3MF) and `prints:send` (a G-code to a printer), in
+`services/plugins/library.py` (its manifest's `send_files` puts **Send to <label>** on models, 3MFs and project files,
+`src/plugins/sendFiles.jsx`, which opens its page with the files' refs), and
+`printers:report` and `printers:print`: a Prusa printer connected through a plugin (`PrinterStatusSource`, a third
+**Connection** choice in the printer forms) takes its status from the plugin's reports (`services/printer_reports.py`),
+which `prusalink/client.py` answers from in place of asking the printer, and its prints are handed to the plugin (a
+one-time ticket POSTed to the manifest's `print` path; the plugin fetches the G-code with it); its PrusaLink is only
+read for each printed file's filament price (`prusalink/printed_filament.py`, as Moonraker's G-codes are). `plugins/prusa-connect` is that plugin, through the farm's Prusa Connect server. Farmhand never starts or
 stops them: the Plugins page (`routers/plugins.py`, `src/plugins/`) adds one by its address (`remote.py` fetches its
 `/manifest`), and `health.py`'s worker asks each every 30 s. Where a plugin runs is the `plugin_connection` table. Its
 page is an iframe on `/plugins/<id>/`, which nginx sends to the API's `/plugins/<id>/page/` and `pages.py` passes on to
-the plugin. Rules are in `services/plugins/`. v1 only gains fields and endpoints. Camera addresses for ffmpeg are
-`services/camera_streams.py` (handed to plugins as data; Farmhand runs no ffmpeg itself).
+the plugin; its manifest's `settings_page` is shown the same way on the Settings page, under the plugin's name below
+Farmhand's own settings (`src/plugins/PluginSettings.jsx`), as tall as `farmhand-plugin.js` says it is. Rules are in `services/plugins/`. v1 only gains fields and endpoints. Camera addresses for ffmpeg are
+`services/camera_streams.py` (handed to plugins as data; Farmhand runs no ffmpeg itself). A plugin may keep a copy of
+its own settings with Farmhand's (`stream:backup`, `services/plugins/backups.py`: the `plugin_backup` table, kept by id
+so removing and re-adding the plugin keeps it, written to the settings folder as `plugin-backups/<id>.json`; the Plugins
+page's Restore settings asks the plugin to fetch it back). A manifest asking for a new permission waits in `plugin_asks`
+for the Plugins page's Allow, which adds it to the existing token.
 
-**Stream is only a plugin** (https://github.com/The-Original-Reth/farmhand-youtube-plugin, its own repository and container; the copy in `plugins/stream/` is kept for now
-but no longer worked on): Farmhand has no stream code of its own. Once it's
-added, `Sidebar.jsx`'s `MAIN_MENU_SLOTS` puts it in the main menu after Monitor (where the built-in Stream page was), and
+**Stream is only a plugin** (https://github.com/The-Original-Reth/farmhand-youtube-plugin, its own repository and container): Farmhand has no stream
+code of its own. Once it's
+added, `Sidebar.jsx`'s `STREAM_PLUGINS` puts it in the plugins group of the menu, after Stream control, and
 `/stream` opens `plugin/stream`. What the old built-in page saved stays in the database unused (never deleted): the
 `stream:migrate` hand-over (`services/plugins/handover.py`, self-contained, reading those `app_settings` rows by key)
 gives it to the plugin once, and an older settings copy's stream keys are ignored on load. The Plugins page's
-`RunPluginGuide.jsx` shows how to run any plugin with docker compose; the compose files of the plugins in this
-repository are copied in `src/plugins/compose/<id>.yml` (each plugin's `tests/test_compose.py` checks they match;
-`stream.yml` is the YouTube plugin repository's own `docker-compose.yml`, copied by hand).
+`RunPluginGuide.jsx` shows how to run any plugin with docker compose; the compose files of the plugins are copied in
+`src/plugins/compose/<id>.yml` (`plugins/hello/tests/test_compose.py` checks `hello.yml` matches;
+`stream.yml` is the YouTube plugin repository's own `docker-compose.yml`, copied by hand, and `twitch.yml` the
+Twitch plugin's, https://github.com/The-Original-Reth/farmhand-twitch-plugin, likewise). The Twitch Stream plugin (id
+`twitch`, port 8081) is independent of YouTube; `STREAM_PLUGINS` puts it right after YouTube.
+
+**Stream control is a plugin built into Farmhand** (`services/stream_control/`, `routers/stream_control.py`,
+`src/streamControl/`): not a container, so it has no address or token, only an on/off switch (an `app_settings` row,
+off by default; `GET /plugins`' `builtin`, `PATCH /plugins/stream-control`). Off, every `/stream-control` route is 404
+and its menu entry is hidden; on, `STREAM_PLUGINS` puts it first in the plugins group, level with YouTube, Twitch and the rest. It holds one stream design in the stream plugins' own shape (`squares.py`, `layouts.py`,
+`media.py` and the editor in `src/streamControl/` are copied from the YouTube plugin: keep them alike, except that
+`MusicPanel.jsx` and `StreamPreview.jsx` here leave out what only a stream going out from the page needs), with its files
+in a `stream` folder beside the STL folder, worked from a copy on Farmhand's own disk (`nas_copy.py`, kept in step both ways
+with the NAS folder by a `PeriodicWorker`, so the page and the plugins never wait on the NAS). Stream plugins read it with `stream:read` (`/plugin-api/v1/stream/...`),
+and Stream control starts and stops each through its manifest's `stream_control` path (`streams.py`); its schedule is
+a `PeriodicWorker` (`schedule.py`). Still no ffmpeg in Farmhand: each stream plugin encodes the stream itself.
 
 **Storage** (`app/storage/`: roots, writing, deleting, locations): STL and 3MF roots are chosen independently (Storage page, `app_settings` table)
-and can sit on NAS shares that Farmhand mounts itself (`mounts.py`, needs `SYS_ADMIN` in Docker). The DB stores
+and can sit on NAS shares that Farmhand mounts itself (`mounts/`, needs `SYS_ADMIN` in Docker). The DB stores
 absolute paths. Chosen roots must contain a `.farmhand-storage` marker or writes get 503 (that's how an
 unmounted share is detected). Writes go to a temp name and are then renamed; deletes only remove recorded files,
 never a recursive delete.
@@ -92,8 +124,8 @@ contrast check stops covering them (ones no scheme changes, like the white behin
 
 **Mock backend** (`frontend/mock/`: `server.js` the Vite plugin, `core.js` the in-memory farm and shared helpers,
 `routes/<area>.js` the routes, `data.js` the sample farm): serves `/mock-api` in exactly the real API's shapes. Each
-`routes/` file gets the helpers of `core.js` and of the files before it from `ctx`, and returns its own. It is never
-built into the image (`.dockerignore`). **A new or changed endpoint must be mirrored there**, and Moonraker/PrusaLink
+`routes/` file gets the helpers of `core.js` and of the files before it in `routes/index.js` from `ctx`, and returns its own. It is never
+built into the image (`.dockerignore`). **A new or changed endpoint must be mirrored there** (`python -m app.api_routes`, then `npm run check:mock`), and Moonraker/PrusaLink
 behaviour in the backend test stand-ins (`tests/fake_moonraker.py`, `tests/fake_prusalink.py`). A typical feature
 commit touches router → service → test → `src/api/` → mock → UI.
 

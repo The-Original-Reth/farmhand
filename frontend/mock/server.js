@@ -5,18 +5,20 @@
 //
 // mock/core.js holds the farm and the helpers every part shares; each part's routes are in mock/routes/.
 import { createCore, HttpError, PREFIX } from "./core.js";
-import { projectsRoutes } from "./routes/projects.js";
-import { printersRoutes } from "./routes/printers.js";
-import { libraryRoutes } from "./routes/library.js";
-import { printingRoutes } from "./routes/printing.js";
-import { settingsRoutes } from "./routes/settings.js";
-import { filesRoutes } from "./routes/files.js";
-import { pluginsRoutes } from "./routes/plugins.js";
+import { withRoutes } from "./routes/index.js";
+import { printerPageRequest } from "./printerPages.js";
+
+// Uploads are taken slowly, as from a NAS over a busy network, so the page's upload progress bar can be seen moving:
+// the body is read at UPLOAD_BYTES_PER_SECOND, then the answer waits UPLOAD_PROCESSING_MS (the "Processing…" part,
+// while the real server saves the file and draws its previews). A file of 20 MB or more shows it best: a smaller
+// one fits in the network's own buffers and is "sent" at once.
+const UPLOAD_BYTES_PER_SECOND = 4 * 1024 * 1024;
+const UPLOAD_PROCESSING_MS = 1500;
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export function mockApi() {
-  const ctx = createCore();
-  for (const add of [projectsRoutes, printersRoutes, libraryRoutes, printingRoutes, settingsRoutes, filesRoutes, pluginsRoutes]) Object.assign(ctx, add(ctx));
-  const { routes, resetFarm, fileRoutes, downloadRoutes, fileVersion, pluginPageRequest } = ctx;
+  const ctx = withRoutes(createCore());
+  const { routes, resetFarm, fileRoutes, downloadRoutes, fileVersion, viewPicture, pluginPageRequest } = ctx;
 
   // ------------------------------------------------------------------ the Vite plugin
   return {
@@ -25,6 +27,10 @@ export function mockApi() {
       // a plugin's page, as nginx passes /plugins/<id>/ on in the real Farmhand (the bare /plugins is the Plugins page)
       server.middlewares.use((req, res, next) => {
         if (!/^\/plugins\/[^/]/.test(req.url) || !pluginPageRequest(req, res)) next();
+      });
+      // the sample printers' own web pages (Mainsail, Fluidd, PrusaLink), to be shown inside Farmhand (printerPages.js)
+      server.middlewares.use((req, res, next) => {
+        if (!printerPageRequest(req, res)) next();
       });
       server.middlewares.use(PREFIX, async (req, res) => {
         const url = new URL(req.url, "http://mock");
@@ -60,18 +66,26 @@ export function mockApi() {
             // a project file opened in the browser: shown (as the real one is), here as a stand-in
             const view = url.pathname.match(/^\/projects\/(\d+)\/(doc|cad|stl|threemf)\/(\d+)\/versions\/(\d+)\/view$/);
             if (view) {
-              const name = fileVersion(view[1], view[2], view[3], view[4]).filename;
+              const ver = fileVersion(view[1], view[2], view[3], view[4]);
+              const name = ver.filename;
+              const picture = view[2] === "doc" ? viewPicture(ver) : null; // a picture document: the picture (404 when it's gone)
               res.setHeader("Content-Disposition", `inline; filename="${name}"`);
+              if (picture) return send(200, picture.body, picture.type);
               return send(200, `Farmhand mockup: ${name} would open here. The real file comes from the real backend.\n`, "text/plain");
             }
           }
+          const upload = (req.headers["content-type"] || "").includes("multipart/form-data");
           const chunks = [];
-          for await (const chunk of req) chunks.push(chunk);
+          for await (const chunk of req) {
+            chunks.push(chunk);
+            if (upload) await pause((chunk.length / UPLOAD_BYTES_PER_SECOND) * 1000); // read slowly (see the top)
+          }
+          if (upload) await pause(UPLOAD_PROCESSING_MS);
           const raw = Buffer.concat(chunks).toString("utf-8");
           let body = {};
           if (raw && (req.headers["content-type"] || "").includes("application/json")) body = JSON.parse(raw);
           // an upload: only the names of the files sent, and its text fields, are kept (the mockup doesn't store files)
-          if ((req.headers["content-type"] || "").includes("multipart/form-data")) {
+          if (upload) {
             body = {
               files: [...raw.matchAll(/filename="([^"]*)"/g)].map((m) => m[1]),
               fields: Object.fromEntries([...raw.matchAll(/name="([^"]+)"\r\n\r\n([^\r]*)\r\n/g)].map((m) => [m[1], m[2]])),
@@ -81,7 +95,7 @@ export function mockApi() {
             if (r.method !== req.method) continue;
             const m = url.pathname.match(r.re);
             if (!m) continue;
-            const params = Object.fromEntries(r.keys.map((k, i) => [k, m[i + 1]]));
+            const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])); // decoded, as FastAPI does
             await new Promise((done) => setTimeout(done, 120 + Math.random() * 180)); // feels like a real network
             const out = await r.handler(params, body, url.searchParams, req.headers);
             if (typeof out?.stream === "function") return out.stream(req, res); // server-sent events (the plugin API's /events)

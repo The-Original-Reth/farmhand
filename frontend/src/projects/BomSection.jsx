@@ -4,10 +4,11 @@ import { addProjectPart, deleteProjectPart, updateProjectPart, uploadBom } from 
 import { c, fs, ui } from "../theme.js";
 import { useData } from "../data.jsx";
 import { useAction } from "../hooks/useAction.js";
+import { useUpload } from "../hooks/useUpload.js";
 import { ConfirmDialog, Modal, ModalActions } from "../components/common/dialogs.jsx";
 import { Dropzone, TextField } from "../components/common/fields.jsx";
 import { TrashButton } from "../components/common/ui.jsx";
-import { panelBox, toolButton, uiText } from "../styles.js";
+import { buttonRow, panelBox, rowButton, toolButton, uiText } from "../styles.js";
 import { HaveNeed, HaveNeedLabel } from "./ProjectFiles.jsx";
 import { plural } from "../lib/format.js";
 import { downloadBlob } from "../lib/download.js";
@@ -23,21 +24,21 @@ function downloadTemplate() {
 // The BOM section's buttons, beside its heading: BOM Template (a CSV to fill in), Upload BOM, and Add part
 export function BomActions({ project, onUpload, onAdd }) {
   return (
-    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+    <div style={buttonRow()}>
       <button
         data-testid="bom-template"
         onClick={downloadTemplate}
         title="Download a CSV to fill in (Part, Need, Have, Link, Notes), then Upload BOM"
-        style={toolButton(12)}
+        style={rowButton(12)}
       >
         <Download size={12} />
         BOM Template
       </button>
-      <button data-testid="bom-upload" onClick={onUpload} style={toolButton(12)}>
+      <button data-testid="bom-upload" onClick={onUpload} style={rowButton(12)}>
         <Upload size={12} />
         Upload BOM
       </button>
-      <button data-testid="part-add" onClick={onAdd} style={toolButton(12)}>
+      <button data-testid="part-add" onClick={onAdd} style={rowButton(12)}>
         <Plus size={12} />
         Add part
       </button>
@@ -171,10 +172,11 @@ function BomUpload({ project, onClose }) {
   const [file, setFile] = useState(null);
   const [replace, setReplace] = useState(false);
   const { busy, error, setError, run } = useAction();
+  const upload = useUpload();
   const submit = () => {
     if (!file) return setError("Choose the BOM's CSV file.");
     run(async () => {
-      const r = await uploadBom({ projectId: project.id, file, replace });
+      const r = await upload.send([file], (t) => uploadBom({ projectId: project.id, file, replace }, t));
       putProject(r.project);
       onClose();
     });
@@ -198,7 +200,7 @@ function BomUpload({ project, onClose }) {
           {option(true, "Replace the BOM with it")}
         </div>
       )}
-      <ModalActions onClose={onClose} onSubmit={submit} actionLabel="Upload" submitting={busy} errorMsg={error} />
+      <ModalActions onClose={onClose} onSubmit={submit} actionLabel="Upload" submitting={busy} errorMsg={error} upload={upload} />
     </Modal>
   );
 }

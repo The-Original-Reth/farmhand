@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ExternalLink, PictureInPicture2 } from "lucide-react";
+import { AppWindow, ExternalLink, PictureInPicture2 } from "lucide-react";
 import { c, fs, ui, fixed } from "../theme.js";
 import { CameraPicture } from "./players.jsx";
 import { NO_ZOOM, panned, TILE, zoomed } from "./wall.js";
 import { cameraSource, liveText, same, ustreamerStateUrl, useUstreamerState } from "./liveInfo.js";
+import { useOpenPrinterUi } from "../printers/webUi.js";
 
 // Picture-in-picture: a small window that stays on top of every other one (Chrome and Edge's Document
 // Picture-in-Picture), so it works for every kind of camera, not just the ones that are video
@@ -54,16 +55,18 @@ function useFloating(label) {
 // A camera's own picture, turned and flipped as Mainsail is set to show it. Scroll over it to zoom in (up to maxZoom)
 // or out; drag a zoomed one to look around; the badge in the corner goes back to the whole picture. The button in the
 // top left corner floats it in a picture-in-picture window (where the browser can). `link`: the printer's own web page,
-// { url, name, printer } (Mainsail or PrusaLink), opened in a new tab from the bottom right corner. `board`: the
-// computer the printer runs on ({ name: "Pi 4", model, memory_gb }), named in the top right corner. `print`: the print
+// { url, name, printer, printerId } (Mainsail, Fluidd or PrusaLink), in the bottom right corner: its name opens it inside
+// Farmhand, the arrow beside it in a new window. `board`: the
+// computer the printer runs on ({ name: "Pi 4", model, memoryGb }), named in the top right corner. `print`: the print
 // under way ({ state: "printing" | "paused", progress, file }), its percentage shown left of the board. In the top left corner, beside the
 // picture-in-picture button, what the camera runs on and the size and frame rate it is sending, measured live (liveInfo.js).
 export function CameraTile({ label, cam, link, board, print, big, hidden, place, moving, target, drag, maxZoom = 4, onClick }) {
-  const [state, setState] = useState("waiting"); // waiting | showing | failed
+  const [state, setState] = useState("waiting"); // waiting | showing | failed | tap (the phone won't start it until tapped)
   const [el, setEl] = useState(null);
   const [zoom, setZoom] = useState(NO_ZOOM);
   const pan = useRef(null); // while dragging a zoomed picture: where it started, and whether it has moved
   const floating = useFloating(label);
+  const openHere = useOpenPrinterUi();
   const [measured, setMeasured] = useState(null); // what this browser sees of the picture
   const own = useUstreamerState(ustreamerStateUrl(cam)); // what Crowsnest's ustreamer says it is capturing
   const measure = useRef((m) => setMeasured((now) => (same(now, m) ? now : m))).current;
@@ -72,8 +75,8 @@ export function CameraTile({ label, cam, link, board, print, big, hidden, place,
   const z = zoom.s > maxZoom ? zoomed(zoom, maxZoom / zoom.s, 0.5, 0.5, maxZoom) : zoom; // a lower max zooms back out
   const turn = [
     cam.rotation ? `rotate(${cam.rotation}deg)` : "",
-    cam.flip_horizontal ? "scaleX(-1)" : "",
-    cam.flip_vertical ? "scaleY(-1)" : "",
+    cam.flipHorizontal ? "scaleX(-1)" : "",
+    cam.flipVertical ? "scaleY(-1)" : "",
   ].join(" ").trim();
   const fill = { width: "100%", height: "100%", objectFit: "contain", display: "block", border: 0, transform: turn || undefined };
 
@@ -157,7 +160,7 @@ export function CameraTile({ label, cam, link, board, print, big, hidden, place,
       <div style={{ position: "absolute", inset: 0 }} />
       {(floating.win || floating.refused || state !== "showing") && (
         <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", ...ui, fontSize: fs(12), color: fixed.cameraMessage }}>
-          {floating.win ? "In a picture-in-picture window" : floating.refused ? "The browser wouldn't open a picture-in-picture window" : state === "failed" ? "The camera isn't answering" : "Waiting for the camera…"}
+          {floating.win ? "In a picture-in-picture window" : floating.refused ? "The browser wouldn't open a picture-in-picture window" : state === "failed" ? "The camera isn't answering" : state === "tap" ? "Tap to start the camera" : "Waiting for the camera…"}
         </div>
       )}
       <div style={{ ...corner({ x: "left", y: "top" }), display: "flex", gap: 6, alignItems: "center" }}>
@@ -213,7 +216,7 @@ export function CameraTile({ label, cam, link, board, print, big, hidden, place,
           {board && (
             <div
               data-testid="monitor-board"
-              title={[board.model || board.name, board.memory_gb && `${board.memory_gb} GB`].filter(Boolean).join(", ")}
+              title={[board.model || board.name, board.memoryGb && `${board.memoryGb} GB`].filter(Boolean).join(", ")}
               style={badge()}
             >
               {board.name}
@@ -223,20 +226,36 @@ export function CameraTile({ label, cam, link, board, print, big, hidden, place,
       )}
       <div style={badge({ ...corner({ x: "left", y: "bottom" }), pointerEvents: "none" })}>{label}</div>
       {link && (
-        <a
-          data-testid="monitor-web-ui"
-          href={link.url}
-          target="_blank"
-          rel="noreferrer"
-          draggable={false}
-          title={`Open ${link.printer}'s ${link.name} in a new tab (${link.url})`}
-          onPointerDown={keepToItself}
-          onClick={keepToItself}
-          style={badge({ ...corner({ x: "right", y: "bottom" }), textDecoration: "none", display: "flex", alignItems: "center", gap: 4 })}
-        >
-          <ExternalLink size={11} />
-          {link.name}
-        </a>
+        <div style={{ ...corner({ x: "right", y: "bottom" }), display: "flex", gap: 2 }}>
+          {openHere && (
+            <button
+              data-testid="monitor-web-ui-here"
+              draggable={false}
+              title={`Show ${link.printer}'s ${link.name} here, inside Farmhand`}
+              onPointerDown={keepToItself}
+              onClick={pressed(() => openHere(link.printerId))}
+              style={badge({ display: "flex", alignItems: "center", gap: 4, cursor: "pointer", borderTopRightRadius: 0, borderBottomRightRadius: 0 })}
+            >
+              <AppWindow size={11} />
+              {link.name}
+            </button>
+          )}
+          <a
+            data-testid="monitor-web-ui"
+            href={link.url}
+            target="_blank"
+            rel="noreferrer"
+            draggable={false}
+            title={`Open ${link.printer}'s ${link.name} in a new window (${link.url})`}
+            aria-label={`Open ${link.printer}'s ${link.name} in a new window`}
+            onPointerDown={keepToItself}
+            onClick={keepToItself}
+            style={badge({ textDecoration: "none", display: "flex", alignItems: "center", gap: 4, ...(openHere ? { borderTopLeftRadius: 0, borderBottomLeftRadius: 0 } : {}) })}
+          >
+            <ExternalLink size={11} />
+            {!openHere && link.name}
+          </a>
+        </div>
       )}
     </div>
   );

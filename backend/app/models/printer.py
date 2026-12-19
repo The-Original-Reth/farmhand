@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import datetime as dt
 
+from urllib.parse import urlsplit, urlunsplit
+
 from sqlalchemy import Boolean, DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -43,6 +45,10 @@ class Printer(HasNotes, Base):
     connection_row: Mapped["PrinterConnection | None"] = relationship(  # noqa: F821
         back_populates="printer", cascade="all, delete-orphan", uselist=False
     )
+    # The web page it serves, Mainsail or Fluidd, as last found (see PrinterWebUi)
+    web_ui_row: Mapped["PrinterWebUi | None"] = relationship(  # noqa: F821
+        back_populates="printer", cascade="all, delete-orphan", uselist=False
+    )
     print_jobs: Mapped[list["PrintJob"]] = relationship(  # noqa: F821
         back_populates="printer", cascade="all, delete-orphan"
     )
@@ -60,9 +66,17 @@ class Printer(HasNotes, Base):
     gcode_filaments: Mapped[list["GcodeFilament"]] = relationship(  # noqa: F821
         back_populates="printer", cascade="all, delete-orphan"
     )
+    # The slicer's filament estimate read from each file a Prusa printer printed (see PrintedFileEstimate)
+    printed_file_estimates: Mapped[list["PrintedFileEstimate"]] = relationship(  # noqa: F821
+        back_populates="printer", cascade="all, delete-orphan"
+    )
     # Reached through PrusaLink instead of Moonraker (see PrusaLinkConnection), and the maintenance Farmhand keeps
     # for it (a Moonraker printer's maintenance lives in Moonraker)
     prusalink_row: Mapped["PrusaLinkConnection | None"] = relationship(  # noqa: F821
+        back_populates="printer", cascade="all, delete-orphan", uselist=False
+    )
+    # A Prusa printer whose status a plugin reports instead of its PrusaLink being asked (see PrinterStatusSource)
+    status_source_row: Mapped["PrinterStatusSource | None"] = relationship(  # noqa: F821
         back_populates="printer", cascade="all, delete-orphan", uselist=False
     )
     maintenance_rows: Mapped[list["MaintenanceEntry"]] = relationship(  # noqa: F821
@@ -70,6 +84,19 @@ class Printer(HasNotes, Base):
     )
     # A camera Farmhand plays itself (a Buddy3D's RTSP stream, see PrinterCamera)
     camera_row: Mapped["PrinterCamera | None"] = relationship(  # noqa: F821
+        back_populates="printer", cascade="all, delete-orphan", uselist=False
+    )
+    # Which of its IPs its cameras are reached at, when chosen (see PrinterCameraNetwork and camera_network)
+    camera_network_row: Mapped["PrinterCameraNetwork | None"] = relationship(  # noqa: F821
+        back_populates="printer", cascade="all, delete-orphan", uselist=False
+    )
+
+    # Backups of its Klipper config folder (see PrinterConfigBackup): the rows go with it, the files on the NAS stay
+    config_backups: Mapped[list["PrinterConfigBackup"]] = relationship(  # noqa: F821
+        back_populates="printer", cascade="all, delete-orphan"
+    )
+    # Its last good SSH login (see PrinterSshCheck), or None: shown as "Tested" in its Backups section
+    ssh_check: Mapped["PrinterSshCheck | None"] = relationship(  # noqa: F821
         back_populates="printer", cascade="all, delete-orphan", uselist=False
     )
 
@@ -89,6 +116,63 @@ class Printer(HasNotes, Base):
     @property
     def camera_address(self) -> str | None:
         return self.camera_row.address if self.camera_row else None
+
+    @property
+    def camera_network_choice(self) -> str | None:
+        """The Camera switch as set on its Edit page ("wired" | "wireless"), or None: not chosen."""
+        return self.camera_network_row.network if self.camera_network_row else None
+
+    @property
+    def camera_network(self) -> str | None:
+        """
+        What the Camera switch shows: the one chosen when it has that IP, else its wired one when it has one, else its
+        wireless one. None: no IP at all. (Not chosen, its cameras follow the IP it answers at: see camera_ip.)
+        """
+        have = {"wired": self.wired_ip, "wireless": self.wireless_ip}
+        for network in (self.camera_network_choice, "wired", "wireless"):
+            if network and have.get(network):
+                return network
+        return None
+
+    @property
+    def camera_ip(self) -> str | None:
+        """
+        The IP its cameras are reached at: the chosen one (the Camera switch), when it has it. Not chosen: the IP its
+        Moonraker answers at (its wired one, or its Wi-Fi one while its cable is out), else camera_network's.
+        """
+        have = {"wired": self.wired_ip, "wireless": self.wireless_ip}
+        if have.get(self.camera_network_choice or ""):
+            return have[self.camera_network_choice]
+        now = urlsplit(self.moonraker_url or "").hostname if self.connection_type == "moonraker" else None
+        if now and now in {ip for ip in have.values() if ip}:
+            return now
+        return have.get(self.camera_network or "")
+
+    def on_camera_ip(self, url: str) -> str:
+        """
+        A camera address with one of its own IPs in it, moved to its camera IP (camera_network's: a camera on its
+        cable, or on its Wi-Fi, as chosen). One at any other address (a camera of its own) is left as it is.
+        """
+        parts = urlsplit(url)
+        to = self.camera_ip
+        own = {ip for ip in (self.wired_ip, self.wireless_ip) if ip}
+        if not to or parts.hostname not in own or parts.hostname == to:
+            return url
+        host = f"[{to}]" if ":" in to else to
+        userinfo = parts.netloc.rpartition("@")[0]
+        netloc = (userinfo + "@" if userinfo else "") + host + (f":{parts.port}" if parts.port else "")
+        return urlunsplit(parts._replace(netloc=netloc))
+
+    @property
+    def camera_source(self) -> str | None:
+        """Its camera address (camera_address: an IP, or an rtsp:// URL) on its camera IP, when it names one of its own IPs."""
+        address = self.camera_address
+        if not address:
+            return None
+        if "://" in address:
+            return self.on_camera_ip(address)
+        own = {ip for ip in (self.wired_ip, self.wireless_ip) if ip}
+        return self.camera_ip if address in own and self.camera_ip else address
 
     @property
     def service(self) -> dict:
@@ -123,6 +207,30 @@ class Printer(HasNotes, Base):
     def connection_type(self) -> str:
         """How Farmhand talks to it: "moonraker" (Klipper) or "prusalink" (a Prusa Core One, MK4, XL...)."""
         return "prusalink" if self.prusalink_row is not None else "moonraker"
+
+    @property
+    def status_from(self) -> str | None:
+        """The plugin (its id) a Prusa printer's status and prints come from, or None: its own PrusaLink (the default)."""
+        return self.status_source_row.plugin_id if self.status_source_row is not None and self.prusalink_row is not None else None
+
+    @property
+    def status_from_name(self) -> str | None:
+        """That plugin's name ("Prusa Connect"), or None."""
+        if not self.status_from:
+            return None
+        from ..services import printer_reports
+
+        return printer_reports.plugin_name_from(self)
+
+    @property
+    def status_link(self) -> str | None:
+        """Where the operator sees the printer on that plugin's side (its page on Prusa Connect), from the plugin's
+        latest report; None without a fresh one."""
+        if not self.status_from:
+            return None
+        from ..services import printer_reports
+
+        return printer_reports.link(self)
 
     @property
     def prusalink_url_override(self) -> str | None:
@@ -178,8 +286,19 @@ class Printer(HasNotes, Base):
 
     @property
     def mainsail_url(self) -> str | None:
-        """Mainsail is served on port 80 of the same machine as Moonraker (at the IP Moonraker answers at)."""
+        """Its web page (Mainsail or Fluidd: see web_ui) is served on port 80 of the same machine as Moonraker (at the IP
+        Moonraker answers at). Named for Mainsail, the first one Farmhand knew; kept so for the API and plugins."""
         return mainsail_for(self.moonraker_url)
+
+    @property
+    def web_ui(self) -> str | None:
+        """
+        The web page a Klipper printer serves at its mainsail_url (port 80): "Mainsail" or "Fluidd", as Farmhand last
+        found it (services/moonraker/web_ui.py); Mainsail until it has looked. None for a PrusaLink printer.
+        """
+        if self.connection_type != "moonraker":
+            return None
+        return self.web_ui_row.name if self.web_ui_row else "Mainsail"
 
     @property
     def has_moonraker_api_key(self) -> bool:

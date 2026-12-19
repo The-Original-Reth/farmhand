@@ -1,5 +1,6 @@
 // Projects: their own files, the models, 3MFs and printers they use, their BOM, and Scan projects.
 import { API_BASE, del, fmtDate, formBody, jsonBody, post, request } from "./client.js";
+import { isPicture } from "../projects/pictures.js";
 
 // A project's own files of one kind ("cad" / "stl"): each with every version, newest first, with where to download it
 // and its preview (null when none could be made)
@@ -22,6 +23,9 @@ const normalizeProjectFiles = (projectId, kind, files) =>
         download: `${base}/download`,
         view: `${base}/view`, // opened in the browser (a PDF, a picture...), not saved
         preview: v.has_preview ? `${base}/preview?v=${encodeURIComponent(v.uploaded_at)}` : null,
+        // a document that's a picture (PNG, JPG, GIF, WebP, BMP, AVIF, SVG): the picture itself, full size, which the
+        // browser may keep (a version's file never changes), so it's fetched from the share only once
+        picture: kind === "doc" && isPicture(v.filename) ? `${base}/view?r=${encodeURIComponent(v.uploaded_at)}` : null,
         gcodeName: v.gcode_name || null, // a 3MF version's G-code, if it has one
         gcodeDownload: v.gcode_name ? `${base}/gcode` : null,
       };
@@ -58,17 +62,18 @@ export const deleteProject = (id) => del(`/projects/${id}`);
 // project uses; false keeps it the project's own) and the sub-component it goes in, if any (component: its folder,
 // "Body/Fins"). Each answers the project as it now stands.
 // A 3MF says which printer it's for (printerId), which then comes into the project too.
-export const uploadProjectFile = ({ kind, projectId, file, note, inModels, component, printerId }) =>
+// Each upload here takes an optional last `transfer` (client.js formBody): how far along it is, and Cancel.
+export const uploadProjectFile = ({ kind, projectId, file, note, inModels, component, printerId }, transfer) =>
   request(`/projects/${projectId}/${kind}`, formBody("POST", {
     file,
     note: note || undefined,
     in_models: kind === "stl" ? String(!!inModels) : undefined,
     component: kind === "stl" && component ? component : undefined,
     printer_id: kind === "threemf" && printerId != null ? String(printerId) : undefined,
-  }));
+  }, transfer));
 
-export const uploadProjectFileVersion = ({ kind, projectId, fileId, file, note }) =>
-  request(`/projects/${projectId}/${kind}/${fileId}/versions`, formBody("POST", { file, note: note || undefined }));
+export const uploadProjectFileVersion = ({ kind, projectId, fileId, file, note }, transfer) =>
+  request(`/projects/${projectId}/${kind}/${fileId}/versions`, formBody("POST", { file, note: note || undefined }, transfer));
 
 export const deleteProjectFileVersion = (kind, projectId, fileId, v) => del(`/projects/${projectId}/${kind}/${fileId}/versions/${v}`);
 
@@ -151,11 +156,17 @@ export const deleteProjectPart = (projectId, partId) => del(`/projects/${project
 export const setProjectStlCounts = (projectId, kind, id, counts) =>
   request(`/projects/${projectId}/${kind === "model" ? "source-models" : "stl"}/${id}`, jsonBody("PATCH", counts));
 
+// Several STLs put in one sub-component at once (component null or blank: the project's top level). items: [{ kind:
+// "model" | "stl", id }]. { project, moved: [{ kind, id, name }], skipped: [{ kind, id, name, reason }] }: one already
+// there, or with the name of another STL there, is skipped (and said), never replaced.
+export const moveProjectStls = (projectId, items, component) =>
+  request(`/projects/${projectId}/stl/move`, jsonBody("POST", { items, component: component || null }));
+
 // A project 3MF version's G-code: uploaded (replacing one it had), and sent to the 3MF's printer (it starts printing)
-export const uploadProjectGcode = ({ projectId, fileId, v, gcode }) =>
-  request(`/projects/${projectId}/threemf/${fileId}/versions/${v}/gcode`, formBody("PUT", { gcode }));
+export const uploadProjectGcode = ({ projectId, fileId, v, gcode }, transfer) =>
+  request(`/projects/${projectId}/threemf/${fileId}/versions/${v}/gcode`, formBody("PUT", { gcode }, transfer));
 
 export const sendProjectGcode = (projectId, fileId, v) => post(`/projects/${projectId}/threemf/${fileId}/versions/${v}/print`);
 
-export const uploadBom = ({ projectId, file, replace }) =>
-  request(`/projects/${projectId}/parts/bom`, formBody("POST", { file, replace: String(!!replace) }));
+export const uploadBom = ({ projectId, file, replace }, transfer) =>
+  request(`/projects/${projectId}/parts/bom`, formBody("POST", { file, replace: String(!!replace) }, transfer));

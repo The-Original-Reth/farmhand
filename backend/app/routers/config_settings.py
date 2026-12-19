@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -24,7 +24,8 @@ def get_settings(db: Session = Depends(get_db)):
 def save_settings(payload: ConfigUpdate, db: Session = Depends(get_db)):
     """Save settings on the server, and refresh the copy in the chosen network folder (if there is one)."""
     config = config_service.save_config(db, payload.model_dump(exclude_unset=True))
-    return {"config": config, "mirror": config_service.mirror(db)}
+    # only the settings file (and plugin backups) changed: no printer or model file is read or rewritten on the NAS
+    return {"config": config, "mirror": config_service.mirror(db, config_service.MirrorScope())}
 
 
 @router.get("/location/inspect", response_model=InspectOut)
@@ -47,9 +48,8 @@ def choose_location(payload: LocationUpdate, db: Session = Depends(get_db)):
 @router.post("/save-now", response_model=MirrorOut)
 def save_now(db: Session = Depends(get_db)):
     """Write the copy again right now (for after a share has come back)."""
-    if not config_service.location_path(db):
-        raise HTTPException(status_code=422, detail="Choose a settings folder first.")
-    return config_service.mirror(db)
+    with answer_errors():
+        return config_service.save_now(db)
 
 
 @router.post("/save-all", response_model=SaveAllOut)

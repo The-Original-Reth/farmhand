@@ -52,6 +52,8 @@ export function buildFarm() {
     {
       id: 1, name: "VT 1190", kind: "Voron Trident (Klipper / Moonraker)", wired_ip: "10.0.6.21", wireless_ip: null,
       decommissioned: false, created_at: iso(NOW - 420 * DAY),
+      // its own web page, a stand-in served by the mockup (mock/printerPages.js): one that may be shown inside Farmhand
+      webPage: "/mock-printer-page/ok/Mainsail/",
       moonraker: { reachable: true, klippy_state: "ready", version: "v0.9.3-mock", meterSensor: "powermeter", idleKwhPerDay: 0.55 },
       notes: "Nozzle: 0.4 hardened steel (swapped 2026-08).\nBed: textured PEI, re-leveled after moving to rack 2.\nKeep the door closed for ABS.",
       serviceHoursSince: 812, serviceHistory: [{ hoursAgoDays: 190, hours: 1512, note: "Belts replaced, rails cleaned and oiled" }],
@@ -60,6 +62,8 @@ export function buildFarm() {
     {
       id: 2, name: "V2 BOG", kind: "Voron 2.4 (Klipper / Moonraker)", wired_ip: "192.168.10.123", wireless_ip: null,
       decommissioned: false, created_at: iso(NOW - 600 * DAY),
+      webUi: "Fluidd", // the web page it serves (the others run Mainsail)
+      webPage: "/mock-printer-page/refuses/Fluidd/", // and it refuses to be shown inside another page
       moonraker: { reachable: true, klippy_state: "ready", version: "v0.10.0-31-mock", meterSensor: "powermeter", idleKwhPerDay: 0.7 },
       notes: "",
       serviceHoursSince: 1533, serviceHistory: [],
@@ -68,6 +72,7 @@ export function buildFarm() {
     {
       id: 3, name: "MK4 Shelf", kind: "Prusa MK4 (Klipper)", wired_ip: null, wireless_ip: "10.0.6.40",
       decommissioned: false, created_at: iso(NOW - 200 * DAY),
+      webPage: "/mock-printer-page/silent/Mainsail/", // off: its web page never answers
       moonraker: { reachable: false, error: "Moonraker at http://10.0.6.40:7125 didn't answer in time. Is the printer on?", error_kind: "unreachable", meterSensor: null },
       notes: "Wi-Fi only, sits on the top shelf.",
       serviceHoursSince: 240, serviceHistory: [], serviceNotes: "",
@@ -78,6 +83,7 @@ export function buildFarm() {
       moonraker: null,
       // reached through PrusaLink: no history of its own, so its prints are the ones Farmhand recorded
       prusalink: { reachable: true, firmware: "6.2.0", username: "maker", hasPassword: true, url: null },
+      webPage: "/mock-printer-page/ok/PrusaLink/",
       cameraAddress: "10.0.6.46", // its Buddy3D
       notes: "Enclosed. PETG and ASA live here.",
       serviceHoursSince: 610, serviceHistory: [], serviceNotes: "",
@@ -87,6 +93,13 @@ export function buildFarm() {
       decommissioned: true, created_at: iso(NOW - 900 * DAY),
       moonraker: null,
       notes: "Retired 2025. Kept for its 3MF history.", serviceHoursSince: null, serviceHistory: [], serviceNotes: "",
+    },
+    {
+      // really a preset of the VT 1190, added as a printer by a 3MF that named it: for Move under another printer
+      id: 6, name: "VT 1190 (0.6 nozzle) - MattMires", kind: null, wired_ip: null, wireless_ip: null,
+      decommissioned: false, created_at: iso(NOW - 14 * DAY),
+      moonraker: null,
+      notes: "", serviceHoursSince: null, serviceHistory: [], serviceNotes: "",
     },
   ];
 
@@ -161,7 +174,18 @@ export function buildFarm() {
     ], { notes: "Mixed plate: both frogs together.\nTextured sheet, glue stick for the keychain loops.", notes_revision: 2, notes_updated_at: iso(NOW - 12 * DAY) }),
   ];
   bundles.push(bundle(4, 2, [6], "starfish-orca", 18, [{ name: "V2_BOG_-_Orca_Slicer_-_Flexi-Starfish.3mf", slicer: "OrcaSlicer 2.4.2", family: "orcaslicer" }]));
+  // the Core One's shark: the print history's G-code is PrusaSlicer's Core One name for it ("..._0.4n_0.2mm_PETG_COREONE_3h12m")
+  bundles.push(bundle(5, 5, [1], "shark-vt1190", 160, [{
+    name: "Core One - Prusa Slicer - MMMini_GreatWhiteShark.3mf",
+    changes: { printer_settings_id: "Original Prusa CORE One HF0.4 nozzle", filament_type: "PETG", filament_density: "1.27", filament_cost: "24.99" },
+  }]));
+  bundles.push(bundle(6, 6, [2], "frog-vt1190", 14, [{
+    name: "Frog (0.6 nozzle).3mf", changes: { printer_settings_id: "VT 1190 (0.6 nozzle) - MattMires", nozzle_diameter: "0.6" },
+  }]));
   bundles[2].starred_version_id = bundles[2].versions.find((v) => v.version === 2).id; // v2 is the keeper
+  // The slicer's "filament used [mm]" in a version's stored G-code (version id -> mm): what a PrusaLink print's filament
+  // is estimated from, since PrusaLink doesn't report it
+  const slicerFilament = { [bundles[4].versions[0].id]: 14250 };
 
   // Printer profiles: each printer's printer presets in PrusaSlicer, found from its 3MFs' printer_settings_id as the real
   // API does, plus one more on the VT 1190 (a 0.4 brass nozzle) that the Frog's v3 was sliced with
@@ -194,7 +218,7 @@ export function buildFarm() {
     1: ["VT_1190_-_prusa_slicer_-_MMMini_GreatWhiteShark_v01.gcode", "VT_1190_-_prusa_slicer_-_MMMini_Frog_v2.gcode", "calibration_cube.gcode", "VT_1190_benchy.gcode", "spool_holder_bracket.gcode"],
     2: ["V2_BOG_-_Prusa_Slicer_-_MMMini_GreatWhiteShark_v02.gcode", "V2 BOG - Prusa Slicer - MMMini_GreatWhiteShark_v02-V2_BOG_Rapido_Ace_0.5_WC-Inland_PLA.gcode","V2 BOG - Prusa Slicer - MMMini_LeoGecko v01.gcode", "V2_BOG_bed_mesh_test.gcode", "V2_BOG_voron_cube.gcode"],
     3: ["MK4_shelf_keychains_x12.gcode", "MK4_cable_clips.gcode"],
-    5: ["COREONE_MMMini_GreatWhiteShark_PETG.bgcode", "COREONE_Frog_keychain_x8.bgcode", "COREONE_spool_holder_bracket_ASA.bgcode"],
+    5: ["Core One - Prusa Slicer - MMMini_GreatWhiteShark_0.4n_0.2mm_PETG_COREONE_3h12m.bgcode", "COREONE_Frog_keychain_x8.bgcode", "COREONE_spool_holder_bracket_ASA.bgcode"],
   };
   // The filament settings Farmhand has read from the end of each G-code on the Klipper printers ({printer id: {file:
   // [price per kg, density, diameter]}}). The ones left out were gone from the printer, so their prints fall back to
@@ -240,7 +264,7 @@ export function buildFarm() {
     }
     // ...and on the Core One, recorded by Farmhand as it runs
     if (p.id === 5) {
-      list.push({ job_id: "41@20261025T090000", filename: "COREONE_MMMini_GreatWhiteShark_PETG.bgcode", status: "in_progress", start: NOW - 1.5 * HOUR, printS: 1.5 * HOUR, totalS: 1.5 * HOUR, filamentMm: 0, kwh: null, avgW: null, maxW: null, estimated: 4 * HOUR });
+      list.push({ job_id: "41@20261025T090000", filename: "Core One - Prusa Slicer - MMMini_GreatWhiteShark_0.4n_0.2mm_PETG_COREONE_3h12m.bgcode", status: "in_progress", start: NOW - 1.5 * HOUR, printS: 1.5 * HOUR, totalS: 1.5 * HOUR, filamentMm: 0, kwh: null, avgW: null, maxW: null, estimated: 4 * HOUR });
     }
     jobs[p.id] = list;
     // Farmhand has read the meter every day for the last ~4 months (whole printer: prints plus idle)
@@ -298,24 +322,27 @@ export function buildFarm() {
   const config = {
     appearance: { scheme: "farmhand", contrast: 0, font: "archivo", size: "default", file_name_color: "auto" },
     preferences: {
-      model_sort: { key: "name", dir: "asc" }, printer_sort: { key: "name", dir: "asc" }, monitor_order: [], monitor_max_zoom: 4, farm_cost_order: [], energy_price_per_kwh: 0.17,
+      model_sort: { key: "name", dir: "asc" }, printer_sort: { key: "name", dir: "asc" }, monitor_order: [], monitor_max_zoom: 4, monitor_hidden: [], farm_cost_order: [], energy_price_per_kwh: 0.17, config_backup_days: 30, time_zone: null,
       // the average cost was 0.15 until September, then 0.17; March was given its own price
       energy_price_history: [{ from: "2025-11", price: 0.15 }, { from: "2026-09", price: 0.17 }],
       energy_price_months: { "2026-03": 0.142 },
       tool_links: [ // the server's defaults (config_store.DEFAULT_TOOL_LINKS)
-        { name: "CANBus guide (Esoterical)", url: "https://canbus.esoterical.online/" },
+        { name: "Kalico documentation", url: "https://docs.kalico.gg/" },
         { name: "USB guide (Esoterical)", url: "https://usb.esoterical.online/" },
-        { name: "A better print_start macro", url: "https://abetterprintstartmacro.com/" },
+        { name: "CANBus guide (Esoterical)", url: "https://canbus.esoterical.online/" },
         { name: "Klipper TMC Autotune", url: "https://github.com/andrewmcgr/klipper_tmc_autotune" },
         { name: "Klippain Shake&Tune", url: "https://github.com/Frix-x/klippain-shaketune" },
+        { name: "A better print_start macro", url: "https://abetterprintstartmacro.com/" },
         { name: "Klippy Detective", url: "https://klippydetective.com/" },
         { name: "Energy usage monitoring (Voron mods)", url: "https://mjonuschat.github.io/voron-mods/docs/guides/energy-usage-monitoring-tracking/" },
-        { name: "Kalico documentation", url: "https://docs.kalico.gg/" },
+        { name: "Klipper go2rtc camera streaming", url: "https://mjonuschat.github.io/voron-mods/docs/guides/go2rtc-camera-streaming/" },
         { name: "KIAUH (Klipper Installation And Update Helper)", url: "https://github.com/dw-0/kiauh" },
         { name: "Klipper documentation", url: "https://www.klipper3d.org/" },
         { name: "KlipperScreen documentation", url: "https://klipperscreen.readthedocs.io/en/latest/" },
         { name: "Mainsail documentation", url: "https://docs.mainsail.xyz/" },
         { name: "Moonraker Timelapse", url: "https://github.com/mainsail-crew/moonraker-timelapse" },
+        { name: "Cartographer3D", url: "https://docs.cartographer3d.com/" },
+        { name: "Farmhand plugin", url: "https://github.com/The-Original-Reth/farmhand/tree/main/plugins/hello" },
       ],
     },
   };
@@ -342,7 +369,12 @@ export function buildFarm() {
             cadVersion(1, "Shop quote ver 1.pdf", 176_000, "First quote sent", 6, null),
           ],
         },
-        { id: 7, created_at: iso(NOW - 5 * DAY), versions: [cadVersion(1, "Shelf photo ver 1.jpg", 940_000, "Where the stand goes", 5, "stl-shark")] },
+        // pictures: shown in the list and the picture viewer (sample: the full picture in fixtures/pictures; gone: its
+        // file is missing, so it shows the picture's "can't be shown" note)
+        { id: 7, created_at: iso(NOW - 5 * DAY), versions: [{ ...cadVersion(1, "Shelf photo ver 1.jpg", 43_559, "Where the stand goes", 5, "pic-shelf-photo"), sample: "shelf-photo.jpg" }] },
+        { id: 8, created_at: iso(NOW - 4 * DAY), versions: [{ ...cadVersion(1, "Stand sketch ver 1.png", 7_130, "Measured on site", 4, "pic-stand-sketch"), sample: "stand-sketch.png" }] },
+        { id: 9, created_at: iso(NOW - 4 * DAY), versions: [cadVersion(1, "Shop logo ver 1.svg", 1_240, "For the stand's front", 4, null)] },
+        { id: 10, created_at: iso(NOW - 3 * DAY), versions: [{ ...cadVersion(1, "Old label ver 1.jpg", 2_310_000, null, 3, "pic-shelf-photo"), gone: true }] },
       ],
       cad_files: [
         {
@@ -384,11 +416,11 @@ export function buildFarm() {
         },
       ],
     },
-    { id: 2, name: "Frog keychains for the fair", created_at: iso(NOW - 20 * DAY), doc_files: [], cad_files: [], stl_files: [], threemf_files: [], source_model_ids: [2, 3], bundle_ids: [3], printer_ids: [1], parts: [] },
+    { id: 2, name: "Frog keychains for the fair", created_at: iso(NOW - 20 * DAY), doc_files: [], cad_files: [], stl_files: [], threemf_files: [], source_model_ids: [2, 3], bundle_ids: [3, 6], printer_ids: [1, 6], parts: [] },
   ];
 
   return {
-    now: NOW, printers, models, bundles, versionSettings, subPrinters, jobs, meterReadings, maintenance, config, shares, gcodeFilament, projects,
+    now: NOW, printers, models, bundles, versionSettings, slicerFilament, subPrinters, jobs, meterReadings, maintenance, config, shares, gcodeFilament, projects,
     // printer id -> { last_sync_at, last_sync_error }: the two online printers synced recently, the MK4 is off
     connections: {
       1: { last_sync_at: iso(NOW - 40 * 60), last_sync_error: null },

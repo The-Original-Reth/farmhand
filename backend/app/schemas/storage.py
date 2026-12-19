@@ -4,13 +4,15 @@ from pydantic import BaseModel
 
 
 class LocationStatus(BaseModel):
-    exists: bool
-    writable: bool
-    marker_ok: bool
-    ready: bool  # exists, writable, and (if chosen in the UI) its marker file is present
+    """Each field None while it isn't known yet: the NAS was slow to answer (StorageSettingsOut.slow)."""
+
+    exists: bool | None
+    writable: bool | None
+    marker_ok: bool | None
+    ready: bool | None  # exists, writable, and (if chosen in the UI) its marker file is present
     free_bytes: int | None
     total_bytes: int | None
-    separate_volume: bool  # on a different filesystem than the app's own local storage (e.g. a network share)
+    separate_volume: bool | None  # on a different filesystem than the app's own local storage (e.g. a network share)
 
 
 class StorageLocation(BaseModel):
@@ -34,6 +36,7 @@ class StorageSettingsOut(BaseModel):
     threemf: StorageLocation
     project: StorageLocation  # project files: each project's own files (its CAD files)
     outside: OutsideCounts
+    slow: str | None = None  # "The NAS is slow to answer…": what's shown is what's known without it (services/nas_wait.py)
 
 
 class StorageSettingsUpdate(BaseModel):

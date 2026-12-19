@@ -8,10 +8,12 @@ from ..errors import answer_errors
 from ..schemas.bundle import BundleOut
 from ..schemas.notes import NotesConflictOut, NotesUpdate
 from ..schemas.printer import (
-    DefaultSubPrinterIn, DiscoveredPrinterOut, PrinterCreate, PrinterOut, PrinterUpdate, SubPrinterCopyIn,
-    SubPrinterIn, SubPrinterPartIn, SubPrinterPartOut, SubPrinterPartRow, SubPrinterSettingsCopyOut,
+    DefaultSubPrinterIn, DiscoveredPrinterOut, PrinterCreate, PrinterOut, PrinterToProfileOut, PrinterUpdate,
+    SubPrinterCopyIn, SubPrinterIn, SubPrinterPartIn, SubPrinterPartOut, SubPrinterPartRow, SubPrinterSettingsCopyOut,
 )
-from ..services import bundle_service, print_progress, printer_discovery, printer_service, sub_printer_service
+from ..services import (
+    bundle_service, print_progress, printer_discovery, printer_reports, printer_service, printer_to_profile, sub_printer_service,
+)
 from .common import require_confirm, require_printer
 
 router = APIRouter(prefix="/printers", tags=["printers"])
@@ -24,14 +26,14 @@ def list_printers(db: Session = Depends(get_db)):
 
 @router.post("", response_model=PrinterOut, status_code=201)
 def create_printer(payload: PrinterCreate, db: Session = Depends(get_db)):
-    """A new printer. Its connection (Mainsail / Moonraker, or PrusaLink) and login can be given at once."""
+    """A new printer. Its connection (Mainsail / Moonraker, PrusaLink, or a plugin like Prusa Connect: status_from)
+    and login can be given at once."""
     base = payload.model_dump(include={"name", "kind", "wired_ip", "wireless_ip"})
     link = payload.model_dump(exclude=set(base), exclude_none=True)
-    with answer_errors(409):
-        printer = printer_service.create_printer(db, **base)
     if link.get("connection_type") == "moonraker" and len(link) == 1:
-        return printer  # the default: nothing more to set
-    return printer_service.update_printer(db, printer.id, link)
+        link = None  # the default: nothing more to set
+    with answer_errors(409):
+        return printer_service.create_printer(db, **base, link=link)
 
 
 # Before /{printer_id}, or "discover" would be taken for a printer id. A GET, since it changes nothing.
@@ -46,6 +48,13 @@ def discover_printers(cidr: str = Query(..., description="The range to scan, e.g
 def discover_range(db: Session = Depends(get_db)):
     """The range Scan network starts with: the /24 of the network the server is on (null when it can't tell)."""
     return {"cidr": printer_discovery.default_range(db)}
+
+
+@router.get("/status-reporters")
+def status_reporters(db: Session = Depends(get_db)):
+    """The plugins a Prusa printer can take its status from instead of its PrusaLink: [{id, name}], those installed,
+    switched on and granted printers:report (the Prusa Connect plugin, say)."""
+    return printer_reports.reporters(db)
 
 
 @router.get("/{printer_id}", response_model=PrinterOut)
@@ -80,6 +89,30 @@ def delete_printer(printer_id: int, confirm: bool = Query(False), db: Session = 
     with answer_errors(409):
         printer_service.delete_printer(db, printer_id)
     return Response(status_code=204)
+
+
+@router.get("/{printer_id}/as-profile-of/{target_id}", response_model=PrinterToProfileOut)
+def preview_printer_as_profile(printer_id: int, target_id: int, db: Session = Depends(get_db)):
+    """
+    What making this printer a printer profile of another would do, in plain language: {printer, target, moves, lost,
+    blockers}. With blockers (its print history, say) it can't be done. Changes nothing.
+    """
+    require_printer(db, printer_id)
+    require_printer(db, target_id)
+    return printer_to_profile.preview(db, printer_id, target_id)
+
+
+@router.post("/{printer_id}/as-profile-of/{target_id}", response_model=PrinterOut)
+def make_printer_a_profile(printer_id: int, target_id: int, confirm: bool = Query(False), db: Session = Depends(get_db)):
+    """
+    Make this printer a printer profile of another: its 3MFs, printer profiles, notes and places in projects go there,
+    then it's deleted. All or nothing. 409 with the reason when it can't be. Answers the other printer.
+    """
+    require_confirm(confirm, "This deletes the printer once its 3MFs have moved: pass confirm=true to proceed")
+    require_printer(db, printer_id)
+    require_printer(db, target_id)
+    with answer_errors(409):
+        return printer_to_profile.move(db, printer_id, target_id)
 
 
 @router.get("/{printer_id}/bundles", response_model=list[BundleOut])

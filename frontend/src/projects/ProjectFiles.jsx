@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Box, ChevronDown, FileBox, FileCode, FileText, PenTool, Upload } from "lucide-react";
 import {
   deleteProjectFile, deleteProjectFileVersion, errorText, sendProjectGcode, setProjectStlCounts, uploadProjectFile,
@@ -8,11 +8,14 @@ import { c, fs, fixed } from "../theme.js";
 import { useData } from "../data.jsx";
 import { GcodeLine } from "../bundles/GcodeRow.jsx";
 import { useAction } from "../hooks/useAction.js";
+import { useUpload } from "../hooks/useUpload.js";
 import { formatBytes, plural } from "../lib/format.js";
 import { ConfirmDialog, DeleteWarning, Modal, ModalActions } from "../components/common/dialogs.jsx";
 import { Dropzone, TextField } from "../components/common/fields.jsx";
 import { DownloadButton, Thumb, TrashButton } from "../components/common/ui.jsx";
 import { fieldBox, monoText, toolButton, uiText } from "../styles.js";
+import { PictureViewer } from "./PictureViewer.jsx";
+import { pictureThumb, projectPictures } from "./pictures.js";
 import { Card, CardTitle, HeadingButton, MoveButton, nameStyle, OlderToggle, ProjectOnlyTag } from "./pieces.jsx";
 import { SendButton, sendKind } from "../plugins/sendFiles.jsx";
 
@@ -93,7 +96,7 @@ function CountBox({ value, least, onSave, color, label, testId }) {
 
 // A project's own files: its documents and CAD files, and its STLs and 3MFs that aren't in Models. All work alike: a file with versions like
 // a 3MF's (the newest shown with its preview, the older ones behind a down arrow), kept in the project files folder.
-// opens: clicking a file's name opens it in a new tab (a document's: shown as text only, no preview); multiple: several
+// opens: clicking a file's name opens it in a new tab (a document's: shown as text, a picture with a small preview that opens the viewer); multiple: several
 // can be uploaded at once
 export const FILE_KINDS = {
   doc: {
@@ -173,7 +176,7 @@ export function FileCard({ project, kind, file, onNewVersion, onMove, grip }) {
   );
   if (kind.key === "doc") {
     return (
-      <DocLine file={file} grip={grip} bodyId={bodyId} showOlder={showOlder} onToggleOlder={() => setShowOlder(!showOlder)} onNewVersion={onNewVersion} onDelete={setDeleting}>
+      <DocLine project={project} file={file} grip={grip} bodyId={bodyId} showOlder={showOlder} onToggleOlder={() => setShowOlder(!showOlder)} onNewVersion={onNewVersion} onDelete={setDeleting}>
         {deleteDialog}
       </DocLine>
     );
@@ -243,26 +246,50 @@ export function FileCard({ project, kind, file, onNewVersion, onMove, grip }) {
   );
 }
 
-// A document, on one line: its grip, its newest version's number, file name (opens it in a new tab; its notes on hover)
-// and date on the left; its size, how many versions, New version, Download, a trash can (the whole document) and, a
-// little apart, the arrow that shows its older versions (listed under it; they start folded away) on the right.
-// onDelete("file") or onDelete(a version) asks first.
-function DocLine({ file, grip, bodyId, showOlder, onToggleOlder, onNewVersion, onDelete, children }) {
+// A document, on one line: its grip, a picture's small preview, its newest version's number, file name (opens it in a
+// new tab, or a picture in the viewer with the project's other pictures; its notes on hover) and date on the left; its
+// size, how many versions, New version, Download, a trash can (the whole document) and, a little apart, the arrow that
+// shows its older versions (listed under it; they start folded away) on the right. A picture whose preview can't be
+// loaded says so on its line. onDelete("file") or onDelete(a version) asks first.
+function DocLine({ project, file, grip, bodyId, showOlder, onToggleOlder, onNewVersion, onDelete, children }) {
   const [latest, ...older] = file.versions;
   const versions = plural(file.versions.length, "version");
+  const [viewing, setViewing] = useState(null); // { pictures, start }: what the picture viewer shows
+  const [thumbFailed, setThumbFailed] = useState(false); // its preview couldn't be loaded (the file gone, the share offline)
+  useEffect(() => setThumbFailed(false), [latest.picture]);
+  const thumb = latest.picture && pictureThumb(latest);
+  const openPicture = (e) => {
+    if (!latest.picture || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // a new tab when asked for
+    e.preventDefault();
+    const pictures = projectPictures(project);
+    setViewing({ pictures, start: Math.max(0, pictures.findIndex((p) => p.id === file.id)) });
+  };
   return (
     <div data-testid="doc-file" data-file-id={file.id} style={{ border: `1px solid ${c.border}`, borderRadius: 4, overflow: "hidden" }}>
       {/* the left and right sides; in a window too narrow for one line, the right side goes under the left */}
       <div data-testid="file-version" data-version={latest.v} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10, rowGap: 4, padding: "4px 8px 4px 12px", background: c.panelAlt }}>
-        <span style={{ display: "flex", alignItems: "center", gap: 10, flex: "1 1 240px", minWidth: 0 }}>
+        <span style={{ display: "flex", alignItems: "center", flexWrap: thumbFailed ? "wrap" : "nowrap", gap: 10, rowGap: 2, flex: "1 1 240px", minWidth: 0 }}>
           {grip}
+          {thumb && !thumbFailed && (
+            <a href={latest.view} onClick={openPicture} title={`Show ${latest.filename}`} data-testid="doc-thumb" style={{ flexShrink: 0, display: "flex" }}>
+              <img
+                src={thumb}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                onError={() => setThumbFailed(true)}
+                style={{ width: 40, height: 40, objectFit: "cover", display: "block", borderRadius: 3, border: `1px solid ${c.border}`, background: fixed.preview }}
+              />
+            </a>
+          )}
           <span style={monoText(12, c.amber, { width: 26, flexShrink: 0 })}>v{latest.v}</span>
           <a
             data-testid="doc-name"
             href={latest.view}
             target="_blank"
             rel="noopener noreferrer"
-            title={`Open ${latest.filename} in a new tab${latest.note ? `\n${latest.note}` : ""}`}
+            onClick={openPicture}
+            title={`${latest.picture ? "Show" : "Open"} ${latest.filename}${latest.picture ? "" : " in a new tab"}${latest.note ? `\n${latest.note}` : ""}`}
             style={monoText(12, c.textPrimary, {
               minWidth: "6em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
               textDecoration: "underline", textDecorationColor: c.borderStrong, textUnderlineOffset: 3,
@@ -273,6 +300,15 @@ function DocLine({ file, grip, bodyId, showOlder, onToggleOlder, onNewVersion, o
           {latest.date && (
             <span data-testid="file-version-date" title="Uploaded" style={uiText(12, c.textFaint, { whiteSpace: "nowrap", flexShrink: 0 })}>
               {latest.date}
+            </span>
+          )}
+          {thumbFailed && (
+            <span
+              data-testid="doc-thumb-failed"
+              title="Its file may be missing, or the network share it's kept on may not be reachable right now"
+              style={uiText(12, c.amber, { whiteSpace: "nowrap" })}
+            >
+              can't show the picture
             </span>
           )}
         </span>
@@ -299,6 +335,7 @@ function DocLine({ file, grip, bodyId, showOlder, onToggleOlder, onNewVersion, o
         </span>
       </div>
       <div id={bodyId}>{showOlder && older.map((v) => <FileVersionRow key={v.v} ver={v} opens onDelete={() => onDelete(v)} />)}</div>
+      {viewing && <PictureViewer pictures={viewing.pictures} start={viewing.start} onClose={() => setViewing(null)} />}
       {children}
     </div>
   );
@@ -309,10 +346,11 @@ function GcodeUpload({ project, file, ver, onClose }) {
   const { putProject } = useData();
   const [gcode, setGcode] = useState(null);
   const { busy, error, setError, run } = useAction();
+  const upload = useUpload();
   const submit = () => {
     if (!gcode) return setError("Drop the .gcode or .bgcode file first.");
     run(async () => {
-      putProject(await uploadProjectGcode({ projectId: project.id, fileId: file.id, v: ver.v, gcode }));
+      putProject(await upload.send([gcode], (t) => uploadProjectGcode({ projectId: project.id, fileId: file.id, v: ver.v, gcode }, t)));
       onClose();
     });
   };
@@ -323,7 +361,7 @@ function GcodeUpload({ project, file, ver, onClose }) {
         It goes with <b style={{ color: c.heading }}>v{ver.v}</b>, kept next to its 3MF in the project files folder.
         {ver.gcodeName && <> It replaces <span style={monoText(12, c.textMuted)}>{ver.gcodeName}</span>.</>}
       </div>
-      <ModalActions onClose={onClose} onSubmit={submit} actionLabel="Upload" submitting={busy} errorMsg={error} />
+      <ModalActions onClose={onClose} onSubmit={submit} actionLabel="Upload" submitting={busy} errorMsg={error} upload={upload} />
     </Modal>
   );
 }
@@ -402,19 +440,20 @@ export function UploadDialog({
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(0); // with `many`: which of them is on its way (1, 2...)
   const { busy, error, setError, run } = useAction();
+  const upload = useUpload();
   const files = many ? picked || [] : picked ? [picked] : [];
   const submit = () => {
     if (!files.length) return setError(`Choose the ${kind.noun}${many ? "s" : ""} to upload.`);
     const reason = check?.();
     if (reason) return setError(reason);
-    run(async () => {
+    run(() => upload.batch(files, async () => {
       if (existing) {
-        putProject(await uploadProjectFileVersion({ kind: kind.key, projectId: project.id, fileId: existing.id, file: picked, note }));
+        putProject(await upload.send([picked], (t) => uploadProjectFileVersion({ kind: kind.key, projectId: project.id, fileId: existing.id, file: picked, note }, t)));
       } else {
         for (const [i, f] of files.entries()) {
           setSending(i + 1);
           try {
-            putProject(await uploadProjectFile({ kind: kind.key, projectId: project.id, file: f, note, ...fields, ...fieldsFor?.(f) }));
+            putProject(await upload.send([f], (t) => uploadProjectFile({ kind: kind.key, projectId: project.id, file: f, note, ...fields, ...fieldsFor?.(f) }, t)));
           } catch (e) {
             if (!i) throw e;
             // the ones before it are in: keep only the rest picked, so Upload carries on from this one
@@ -426,7 +465,7 @@ export function UploadDialog({
       }
       await onUploaded?.();
       onClose();
-    });
+    }));
   };
   const next = existing ? existing.versions[0].v + 1 : 1;
   return (
@@ -458,6 +497,7 @@ export function UploadDialog({
         submitting={busy}
         submittingLabel={files.length > 1 ? `Uploading ${sending} of ${files.length}…` : "Uploading…"}
         errorMsg={error}
+        upload={upload}
       />
     </Modal>
   );

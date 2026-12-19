@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 from sqlalchemy import select
@@ -43,8 +44,11 @@ def _spec(row: NetworkShare) -> ShareSpec:
     return ShareSpec(row.protocol, row.server, row.share, row.username, row.password, row.domain, row.version)
 
 
-def _files_here(db: Session, mount_point: Path) -> int:
-    here = lambda p: storage.is_inside(p, mount_point)  # noqa: E731
+def _files_here(db: Session, mount_point: Path, resolve: bool = True) -> int:
+    """How many versions have their files on this share, by their recorded paths: never a lookup on the NAS for each
+    file. resolve=False: the mount point isn't resolved either (that's a lookup on the NAS too: on a slow NAS it took
+    the answer meant for while the NAS is slow 11 s)."""
+    here = storage.inside_by_path(mount_point, resolve)
     return sum(count_version_files(db, here, here)) + count_project_files(db, here)
 
 
@@ -69,7 +73,9 @@ def folder_inside(row: NetworkShare, protocol: str | None, server: str | None, s
     return None
 
 
-def share_out(db: Session, row: NetworkShare) -> dict:
+def share_out(db: Session, row: NetworkShare, look: bool = True) -> dict:
+    """A share as the pages show it. look=False: without asking the NAS anything (Settings' answer while the NAS is
+    slow, services/nas_wait.py): `mounted` is None, not known yet."""
     mount_point = mounts.mount_point_for(row.name)
     err = mounts.get_error(row.id)
     address = f"smb://{row.server}/{row.share}" if row.protocol == "smb" else f"{row.server}:{row.share}"
@@ -85,16 +91,18 @@ def share_out(db: Session, row: NetworkShare) -> dict:
         "has_password": bool(row.password),
         "address": address,
         "mount_point": str(mount_point),
-        "mounted": mounts.is_mounted(mount_point),
+        "mounted": mounts.is_mounted(mount_point) if look else None,
         "error": err[1] if err else None,
         "error_kind": err[0] if err else None,
-        "files_here": _files_here(db, mount_point),
+        "files_here": _files_here(db, mount_point, resolve=look),
     }
 
 
-def list_shares(db: Session) -> dict:
+def list_shares(db: Session, look: bool = True) -> dict:
+    """{shares, capability, slow}: slow is None here (services/nas_wait.py sets it when the NAS was too slow). look:
+    as share_out's."""
     rows = db.scalars(select(NetworkShare).order_by(NetworkShare.name))
-    return {"shares": [share_out(db, r) for r in rows], "capability": mounts.mount_capability()}
+    return {"shares": [share_out(db, r, look) for r in rows], "capability": mounts.mount_capability(), "slow": None}
 
 
 def create_share(db: Session, data: dict) -> dict:
@@ -200,6 +208,37 @@ def reconnect_share(db: Session, share_id: int) -> dict:
     row = _get(db, share_id)
     _mount_noting_errors(row, _spec(row), mounts.mount_point_for(row.name))
     return share_out(db, row)
+
+
+def shares_holding(db: Session, path: str | os.PathLike) -> list[NetworkShare]:
+    """The saved shares `path` is on (its folder is inside their mount point)."""
+    return [row for row in db.scalars(select(NetworkShare))
+            if storage.is_inside(path, mounts.mount_point_for(row.name))]
+
+
+def _answers(folder: Path) -> bool:
+    """A mounted share still answers: its folder can be listed (after the NAS went off, a mount can stay in place but
+    give only errors)."""
+    try:
+        os.listdir(folder)
+        return True
+    except OSError:
+        return False
+
+
+def reconnect_holding(db: Session, path: str | os.PathLike) -> list[str]:
+    """Connect the shares `path` is on again (Stream control's Reconnect NAS, after the NAS was off): one still mounted
+    but not answering is disconnected first (lazily, so whatever was using it lets go), then each is connected (a no-op
+    for one mounted and answering). The names of the shares; MountError says why one couldn't be connected."""
+    names = []
+    for row in shares_holding(db, path):
+        mount_point = mounts.mount_point_for(row.name)
+        if mounts.is_mounted(mount_point) and not _answers(mount_point):
+            _unmount_quietly(mount_point, lazy=True)
+            log.info("Network share %r stopped answering: disconnected to connect it again", row.name)
+        _mount_noting_errors(row, _spec(row), mount_point)
+        names.append(row.name)
+    return names
 
 
 def _mount_noting_errors(row: NetworkShare, spec: ShareSpec, mount_point: Path) -> None:

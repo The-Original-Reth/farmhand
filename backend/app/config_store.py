@@ -34,24 +34,28 @@ MAX_FILE_BYTES = 1_000_000
 DEFAULT_APPEARANCE = {"scheme": "farmhand", "contrast": 0, "font": "archivo", "size": "default", "file_name_color": "auto"}
 # monitor_order: the Monitor page's cameras in the order they were dragged into, as "printer id:camera name"
 # monitor_max_zoom: how far in a camera can be zoomed on the Monitor page, one of MONITOR_ZOOMS
+# monitor_hidden: cameras left off the Monitor page (unticked there), as "printer id:camera name"
 # farm_cost_order: the Farm cost page's printers in the order they were dragged into, as printer ids (printers not in
 # it come after, by name)
 # tool_links: the websites listed on the Tools page, in the order given, each {"name", "url"} (url http or https).
-# Until a list is saved, the Klipper ones below are shown; a list saved empty stays empty.
+# Until a list is saved, the ones below are shown (the live farm's list, 2026-11-14); a list saved empty stays empty.
 DEFAULT_TOOL_LINKS = [
-    {"name": "CANBus guide (Esoterical)", "url": "https://canbus.esoterical.online/"},
+    {"name": "Kalico documentation", "url": "https://docs.kalico.gg/"},
     {"name": "USB guide (Esoterical)", "url": "https://usb.esoterical.online/"},
-    {"name": "A better print_start macro", "url": "https://abetterprintstartmacro.com/"},
+    {"name": "CANBus guide (Esoterical)", "url": "https://canbus.esoterical.online/"},
     {"name": "Klipper TMC Autotune", "url": "https://github.com/andrewmcgr/klipper_tmc_autotune"},
     {"name": "Klippain Shake&Tune", "url": "https://github.com/Frix-x/klippain-shaketune"},
+    {"name": "A better print_start macro", "url": "https://abetterprintstartmacro.com/"},
     {"name": "Klippy Detective", "url": "https://klippydetective.com/"},
     {"name": "Energy usage monitoring (Voron mods)", "url": "https://mjonuschat.github.io/voron-mods/docs/guides/energy-usage-monitoring-tracking/"},
-    {"name": "Kalico documentation", "url": "https://docs.kalico.gg/"},
+    {"name": "Klipper go2rtc camera streaming", "url": "https://mjonuschat.github.io/voron-mods/docs/guides/go2rtc-camera-streaming/"},
     {"name": "KIAUH (Klipper Installation And Update Helper)", "url": "https://github.com/dw-0/kiauh"},
     {"name": "Klipper documentation", "url": "https://www.klipper3d.org/"},
     {"name": "KlipperScreen documentation", "url": "https://klipperscreen.readthedocs.io/en/latest/"},
     {"name": "Mainsail documentation", "url": "https://docs.mainsail.xyz/"},
     {"name": "Moonraker Timelapse", "url": "https://github.com/mainsail-crew/moonraker-timelapse"},
+    {"name": "Cartographer3D", "url": "https://docs.cartographer3d.com/"},
+    {"name": "Farmhand plugin", "url": "https://github.com/The-Original-Reth/farmhand/tree/main/plugins/hello"},
 ]
 # The price of electricity, in $ per kWh, as set on the Power page:
 #   energy_price_per_kwh: the average cost as it is now; None = not set
@@ -60,12 +64,15 @@ DEFAULT_TOOL_LINKS = [
 #   energy_price_months: {"2026-03": 0.14}: a month's own price, typed in its row; it wins over the history
 DEFAULT_PREFERENCES = {
     "model_sort": {"key": "name", "dir": "asc"}, "printer_sort": {"key": "name", "dir": "asc"}, "monitor_order": [],
-    "monitor_max_zoom": 4, "farm_cost_order": [],
+    "monitor_max_zoom": 4, "monitor_hidden": [], "farm_cost_order": [],
     "tool_links": DEFAULT_TOOL_LINKS,
     "energy_price_per_kwh": None, "energy_price_history": [], "energy_price_months": {},
     "time_zone": None,
+    "config_backup_days": 30,
 }
 # printer_sort: the Printers page's list, by a column ("name", "kind", "wired", "wireless") and "asc" | "desc"
+# config_backup_days: how often each Klipper printer's config folder is backed up on its own (days); 0 = never
+MAX_CONFIG_BACKUP_DAYS = 365
 # time_zone: the farm's time zone ("America/New_York"), as its browser last said: when a month ends for the monthly
 # Farm cost record; None = not known yet (UTC is used)
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -117,6 +124,7 @@ def normalize_preferences(raw) -> dict:
         },
         "printer_sort": _sort(p.get("printer_sort"), DEFAULT_PREFERENCES["printer_sort"]),
         "monitor_order": _camera_keys(p.get("monitor_order")),
+        "monitor_hidden": _camera_keys(p.get("monitor_hidden")),
         "monitor_max_zoom": p["monitor_max_zoom"] if type(p.get("monitor_max_zoom")) is int and p["monitor_max_zoom"] in MONITOR_ZOOMS
         else DEFAULT_PREFERENCES["monitor_max_zoom"],
         "farm_cost_order": _printer_ids(p.get("farm_cost_order")),
@@ -125,6 +133,9 @@ def normalize_preferences(raw) -> dict:
         "energy_price_history": _price_history(p.get("energy_price_history")),
         "energy_price_months": _price_months(p.get("energy_price_months")),
         "time_zone": _time_zone(p.get("time_zone")),
+        "config_backup_days": p["config_backup_days"]
+        if type(p.get("config_backup_days")) is int and 0 <= p["config_backup_days"] <= MAX_CONFIG_BACKUP_DAYS
+        else DEFAULT_PREFERENCES["config_backup_days"],
     }
 
 
@@ -249,7 +260,7 @@ def _path_or_none(value) -> str | None:
 def build_document(
     config: dict, stl_path: str | None, threemf_path: str | None, shares: list[dict], project_path: str | None = None,
     farm_cost_path: str | None = None, printer_names: dict[int, str] | None = None,
-    plugins: list[dict] | None = None,
+    plugins: list[dict] | None = None, printer_backups_path: str | None = None, stream_control: dict | None = None,
 ) -> dict:
     """What gets written. Share entries are cut down to the fields in SHARE_FIELDS — never a password. printer_names:
     each printer's number here and its name, so the orders kept by number (Farm cost, Monitor) come back in the right
@@ -263,9 +274,12 @@ def build_document(
         "storage": {"stl_path": stl_path, "threemf_path": threemf_path, "project_path": project_path},
         "shares": [{k: s.get(k) for k in SHARE_FIELDS} for s in shares],
         "farm_cost": {"records_path": farm_cost_path},  # the folder chosen for the monthly records (null: the default)
+        "printer_backups": {"path": printer_backups_path},  # the folder chosen for printer config backups (null: the default)
         "printer_names": {str(k): v for k, v in (printer_names or {}).items()},
         # the plugins installed and the permissions granted to each (registry.mirror_entries): never a token
         "plugins": plugins or [],
+        # the built-in Stream control: on or off, its stream's design, saved layouts and schedule (stream_control/settings_copy.py)
+        "stream_control": stream_control or {},
     }
 
 
@@ -309,6 +323,7 @@ def read_document(folder: str | os.PathLike) -> dict | None:
 
     storage = raw.get("storage") if isinstance(raw.get("storage"), dict) else {}
     farm_cost = raw.get("farm_cost") if isinstance(raw.get("farm_cost"), dict) else {}  # files from before it have none
+    backups = raw.get("printer_backups") if isinstance(raw.get("printer_backups"), dict) else {}  # nor this
     # A file from when Farmhand had its own Stream page also has a "stream" section (and stream_layouts among its
     # preferences): left unread, since streaming is the Stream plugin's now.
     shares = []
@@ -325,8 +340,11 @@ def read_document(folder: str | os.PathLike) -> dict | None:
         },
         "shares": shares,
         "farm_cost": {"records_path": _path_or_none(farm_cost.get("records_path"))},
+        "printer_backups": {"path": _path_or_none(backups.get("path"))},
         # the plugins installed (registry.mirror_entries; files from before plugins have none). Checked when put back
         "plugins": [e for e in (raw.get("plugins") if isinstance(raw.get("plugins"), list) else [])[:100] if isinstance(e, dict)],
+        # Stream control (files from before it have none); checked when put back
+        "stream_control": raw.get("stream_control") if isinstance(raw.get("stream_control"), dict) else {},
         # files from before it have none: their orders are taken as they are
         "printer_names": {
             k: v for k, v in (raw.get("printer_names") if isinstance(raw.get("printer_names"), dict) else {}).items()

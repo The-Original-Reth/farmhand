@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,23 +13,33 @@ from . import background, change_hooks, storage
 from .database import SessionLocal, create_schema, engine
 from .notes import NotesConflict, conflict_response
 from .routers import (
-    bundles, config_settings, farm_cost, moonraker, plugin_api, plugins, printers, projects, prusalink, source_models,
-    storage_settings,
+    bundles, config_backups, config_settings, farm_cost, moonraker, plugin_api, plugins, printers, projects, prusalink, source_models,
+    stats, storage_settings, stream_control,
 )
 from .services import storage_settings_service
 from .services.moonraker import MoonrakerError
+from .services.printer_ssh import SshError
 from .services.prusalink import PrusaLinkError
 from .services.send_print import PrinterBusy
 
 logger = logging.getLogger("farmhand.startup")
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    on_startup()  # run in place, as a startup handler was: the API answers nothing until the database is reached
+    yield
+    on_shutdown()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Farmhand",
     description=(
         "Catalogs and versions a 3D print farm's files (STL models, the 3MFs sliced from them, G-code, projects) and "
         "talks to its printers (Klipper/Moonraker, Prusa/PrusaLink): print history, power, maintenance, sending prints."
     ),
-    version="0.1.0",
+    version="1.6.1",
 )
 
 # Dev-friendly CORS: the frontend runs on its own port (3636), a different
@@ -57,9 +68,12 @@ app.include_router(bundles.router)
 app.include_router(storage_settings.router)
 app.include_router(config_settings.router)
 app.include_router(moonraker.router)
+app.include_router(config_backups.router)
 app.include_router(prusalink.router)
 app.include_router(farm_cost.router)
+app.include_router(stats.router)
 app.include_router(plugins.router)
+app.include_router(stream_control.router)  # the built-in Stream control plugin
 app.include_router(plugin_api.router)  # for plugins' containers only: see docs/plugins.md
 
 
@@ -76,6 +90,12 @@ async def printer_error_handler(request: Request, exc: MoonrakerError | PrusaLin
     return JSONResponse(status_code=502, content={"detail": str(exc), "kind": exc.kind})
 
 
+@app.exception_handler(SshError)
+async def ssh_error_handler(request: Request, exc: SshError):
+    # SSH to a printer didn't work (its key not added, can't reach it...): a 502 saying which, as for Moonraker
+    return JSONResponse(status_code=502, content={"detail": str(exc), "kind": exc.kind})
+
+
 @app.exception_handler(PrinterBusy)
 async def printer_busy_handler(request: Request, exc: PrinterBusy):
     # a print sent to a printer that's printing (or otherwise not ready): 409, saying what it's doing
@@ -88,7 +108,6 @@ async def storage_unavailable_handler(request: Request, exc: storage.StorageUnav
     return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
-@app.on_event("startup")
 def on_startup() -> None:
     # No Alembic: create_schema adds missing tables and indexes but never alters
     # existing columns (see database.create_schema).
@@ -126,7 +145,6 @@ def on_startup() -> None:
     )
 
 
-@app.on_event("shutdown")
 def on_shutdown() -> None:
     background.stop_all()
 

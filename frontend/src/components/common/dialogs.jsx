@@ -2,10 +2,12 @@ import { X } from "lucide-react";
 import { c, fixed } from "../../theme.js";
 import { useAction } from "../../hooks/useAction.js";
 import { cancelButton, primaryButton, uiText } from "../../styles.js";
+import { UploadProgress } from "./UploadProgress.jsx";
 
 // Every destructive action goes through this: say exactly what will happen,
 // then do it only on an explicit second click. cancelLabel names the other way out ("Keep the name").
-export function ConfirmDialog({ title, confirmLabel = "Delete", cancelLabel = "Cancel", tone = "danger", onConfirm, onClose, children }) {
+// upload (hooks/useUpload.js): when the confirmed action sends a file, how far along it is
+export function ConfirmDialog({ title, confirmLabel = "Delete", cancelLabel = "Cancel", tone = "danger", onConfirm, onClose, upload, children }) {
   const { busy: submitting, error: errorMsg, run: act } = useAction();
 
   const run = () =>
@@ -17,6 +19,7 @@ export function ConfirmDialog({ title, confirmLabel = "Delete", cancelLabel = "C
   return (
     <Modal title={title} onClose={submitting ? () => {} : onClose} width={480}>
       <div style={uiText(13, c.textMuted, { lineHeight: 1.6, marginBottom: 14 })}>{children}</div>
+      <UploadProgress upload={upload} />
       {errorMsg && (
         <div style={uiText(12, tone === "danger" ? c.danger : c.amber, { marginBottom: 10, lineHeight: 1.5 })}>{errorMsg}</div>
       )}
@@ -101,9 +104,11 @@ export function Modal({ title, onClose, children, width = 420, closeOnBackdrop =
   );
 }
 
-export function ModalActions({ onClose, onSubmit, actionLabel, submitting, errorMsg, submittingLabel = "Uploading…" }) {
+// upload (hooks/useUpload.js): how far along the form's upload is, shown above the buttons while it's on its way
+export function ModalActions({ onClose, onSubmit, actionLabel, submitting, errorMsg, submittingLabel = "Uploading…", upload }) {
   return (
     <div>
+      <UploadProgress upload={upload} />
       {errorMsg && (
         <div style={uiText(12, c.amber, { marginBottom: 10, lineHeight: 1.5 })}>{errorMsg}</div>
       )}

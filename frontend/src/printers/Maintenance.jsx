@@ -16,12 +16,25 @@ import { fmtUnix } from "../lib/format.js";
 
 import { MaintenanceForm, PerformMaintenanceForm } from "./MaintenanceForm.jsx";
 import { ServiceReminder } from "./ServiceReminder.jsx";
+import { klipperUi } from "./webUi.js";
 
 // "12 / 50 hours printed", "3.4 / 10 m of filament", "8 / 30 days"
 const checkText = (ch) => {
   const n = (v) => v.toLocaleString(undefined, { maximumFractionDigits: v < 10 ? 1 : 0 });
   const label = { printtime: "hours printed", filament: "m of filament", date: "days" }[ch.kind];
   return `${n(Math.max(0, ch.used))} / ${n(ch.limit)} ${label}`;
+};
+
+const hoursText = (h) => h.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+// " · at 1,234.5 print hours": the printer's total print hours then; "" when the printer didn't say
+const atHours = (h) => (h == null ? "" : ` · at ${hoursText(h)} print hours`);
+
+// " · at 1,234.5 print hours (48.0 since it was added)": the printer's total print hours when it was done, and how many
+// it printed in between; "" when the printer didn't say
+const doneAtHours = (e) => {
+  if (e.endPrinttimeHours == null) return "";
+  const between = e.startPrinttimeHours == null ? null : Math.max(0, e.endPrinttimeHours - e.startPrinttimeHours);
+  return `${atHours(e.endPrinttimeHours)}${between == null ? "" : ` (${hoursText(between)} since it was added)`}`;
 };
 
 function MaintenanceRow({ entry, onDone, onEdit, onDelete }) {
@@ -34,8 +47,16 @@ function MaintenanceRow({ entry, onDone, onEdit, onDelete }) {
           {entry.state === "due" && <Badge tone="danger">due</Badge>}
           {entry.state === "ok" && <Badge tone="green">ok</Badge>}
           {entry.reminder?.type === "repeat" && <Badge>repeats</Badge>}
-          {done && <Badge>done {fmtUnix(entry.end_time)}</Badge>}
+          {done && <Badge>done</Badge>}
         </div>
+        <div data-testid="maintenance-added-when" style={monoText(11, c.textFaint, { marginTop: 4 })}>
+          Added {fmtUnix(entry.startTime)}{atHours(entry.startPrinttimeHours)}
+        </div>
+        {done && (
+          <div data-testid="maintenance-done-when" style={monoText(11, c.textFaint, { marginTop: 2 })}>
+            Done {fmtUnix(entry.endTime)}{doneAtHours(entry)}
+          </div>
+        )}
         {entry.note && <div style={uiText(12, c.textMuted, { marginTop: 3, whiteSpace: "pre-wrap" })}>{entry.note}</div>}
         {entry.checks?.length > 0 && (
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 4 }}>
@@ -46,7 +67,7 @@ function MaintenanceRow({ entry, onDone, onEdit, onDelete }) {
             ))}
           </div>
         )}
-        {done && entry.perform_note && <div style={uiText(12, c.textFaint, { marginTop: 3 })}>“{entry.perform_note}”</div>}
+        {done && entry.performNote && <div style={uiText(12, c.textFaint, { marginTop: 3 })}>“{entry.performNote}”</div>}
       </div>
       <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
         {!done && (
@@ -66,11 +87,14 @@ function MaintenanceRow({ entry, onDone, onEdit, onDelete }) {
   );
 }
 
-// onDueCount(n): told how many reminders are due (the 1500-hour service included), for the folded group's heading.
 // A PrusaLink printer's maintenance is kept in Farmhand, so it's always there.
 // Folds away (open/onToggle); folded, it still says how many are due.
-export function MaintenanceSection({ printer, reachable, onDueCount, open: unfolded = true, onToggle }) {
+export function MaintenanceSection({ printer, reachable, open: unfolded = true, onToggle }) {
   const inFarmhand = printer.connectionType === "prusalink";
+  // a Prusa printer counts no filament, unless it's connected through Prusa Connect (its extruder's own counter)
+  const noFilament = inFarmhand && !printer.statusFrom;
+  const webUi = klipperUi(printer); // Mainsail keeps the same list; Fluidd has none of its own (it shows only here)
+  const shared = webUi === "Mainsail" ? "shared with Mainsail" : "in Moonraker, as Mainsail keeps it";
   const [data, setData] = useState(null); // { entries, totals }
   const [error, setError] = useState(null);
   const [dialog, setDialog] = useState(null); // { kind: "add" | "edit" | "done" | "delete", entry }
@@ -103,15 +127,12 @@ export function MaintenanceSection({ printer, reachable, onDueCount, open: unfol
   const done = entries.filter((e) => e.state === "done");
   const dueCount = open.filter((e) => e.state === "due").length + (printer.service.state === "due" ? 1 : 0);
   const close = () => setDialog(null);
-  useEffect(() => {
-    onDueCount?.(dueCount);
-  }, [dueCount]);
 
   return (
     <div data-testid="maintenance-section">
       <div style={{ ...foldHeading(unfolded), flexWrap: "nowrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <SectionToggle open={unfolded} onToggle={onToggle} controlsId="maintenance-body" testId="toggle-maintenance" indent={20}>
+          <SectionToggle open={unfolded} onToggle={onToggle} controlsId="maintenance-body" testId="toggle-maintenance">
             Maintenance
           </SectionToggle>
           {dueCount > 0 && <Badge tone="danger">{dueCount} due</Badge>}
@@ -134,7 +155,7 @@ export function MaintenanceSection({ printer, reachable, onDueCount, open: unfol
         <div style={{ borderTop: `1px solid ${c.border}` }}>
         {!reachable ? (
           <div style={uiText(13, c.textMuted, { padding: 14, lineHeight: 1.6 })}>
-            The rest of the maintenance is kept on the printer (shared with Mainsail), so it shows once the printer can be reached.
+            The rest of the maintenance is kept on the printer ({shared}), so it shows once the printer can be reached.
           </div>
         ) : error ? (
           <div style={uiText(13, c.amber, { padding: 14 })}>Couldn't load maintenance: {error}</div>
@@ -172,7 +193,7 @@ export function MaintenanceSection({ printer, reachable, onDueCount, open: unfol
 
       {dialog?.kind === "add" && (
         <Modal title="Add maintenance" onClose={close} width={480}>
-          <MaintenanceForm actionLabel="Add" noFilament={inFarmhand} onClose={close} onSubmit={async (v) => setData(await addMaintenance(printer.id, v))} />
+          <MaintenanceForm actionLabel="Add" noFilament={noFilament} kept={inFarmhand} webUi={webUi} onClose={close} onSubmit={async (v) => setData(await addMaintenance(printer.id, v))} />
         </Modal>
       )}
       {dialog?.kind === "edit" && (
@@ -180,7 +201,9 @@ export function MaintenanceSection({ printer, reachable, onDueCount, open: unfol
           <MaintenanceForm
             initial={dialog.entry}
             actionLabel="Save"
-            noFilament={inFarmhand}
+            noFilament={noFilament}
+            kept={inFarmhand}
+            webUi={webUi}
             onClose={close}
             onSubmit={async (v) => setData(await updateMaintenance(printer.id, dialog.entry.id, v))}
           />
@@ -190,6 +213,7 @@ export function MaintenanceSection({ printer, reachable, onDueCount, open: unfol
         <Modal title="Maintenance done" onClose={close} width={440}>
           <PerformMaintenanceForm
             entry={dialog.entry}
+            webUi={webUi}
             message={inFarmhand ? <>Marks <b style={{ color: c.heading }}>{dialog.entry.name}</b> as done, now. It's kept in Farmhand.</> : undefined}
             onClose={close}
             onSubmit={async (v) => setData(await performMaintenance(printer.id, dialog.entry.id, v))}
@@ -201,7 +225,7 @@ export function MaintenanceSection({ printer, reachable, onDueCount, open: unfol
           {inFarmhand ? (
             <>Delete <b style={{ color: c.heading }}>{dialog.entry.name}</b>? This can't be undone.</>
           ) : (
-            <>Delete <b style={{ color: c.heading }}>{dialog.entry.name}</b> from the printer? It's removed from Mainsail too. This can't be undone.</>
+            <>Delete <b style={{ color: c.heading }}>{dialog.entry.name}</b> from the printer?{webUi === "Mainsail" ? " It's removed from Mainsail too." : ""} This can't be undone.</>
           )}
         </ConfirmDialog>
       )}

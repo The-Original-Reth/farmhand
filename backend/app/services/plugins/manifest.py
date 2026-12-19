@@ -15,6 +15,15 @@ PERMISSIONS = {
     "cameras:read": "see your printers' cameras and the addresses to stream them from",
     "prints:read": "see what each printer is printing and how far along it is, and hear when a print starts, pauses or ends",
     "farm:read": "see Farmhand's colours and the farm's time zone",
+    "maintenance:read": "see your printers' 1500-hour service and maintenance reminders, and whether they're due",
+    # Reporting printers' status in place of Farmhand asking them (services/printer_reports.py): only for the Prusa
+    # printers the operator switches to the plugin, one at a time, in each printer's PrusaLink section
+    "printers:report": "report what your Prusa printers are doing (their state, temperatures and prints), in place of "
+    "Farmhand asking their PrusaLink, for the printers you connect through it",
+    # Starting the prints Farmhand sends those printers: Farmhand calls the manifest's "print" path with a one-time
+    # ticket, and the plugin fetches the G-code with it (GET /plugin-api/v1/prints/{ticket}/file)
+    "printers:print": "start the prints you send from Farmhand to the Prusa printers you connect through it (it is "
+    "handed each G-code to send on)",
     # A slicer plugin (library.py): the files sent to it, the 3MF it slices from them, the G-code it makes
     "library:read": "open the models, 3MFs and project files you send it from Farmhand (only those you send it)",
     "library:write": "save the 3MFs it slices into Farmhand, next to the files they were sliced from: as a new 3MF or "
@@ -25,6 +34,12 @@ PERMISSIONS = {
     # Only for a Stream plugin taking over from the Stream page Farmhand used to have; handed over once (handover.py)
     "stream:migrate": "take, once, a copy of the Stream page set-up this Farmhand saved before Stream became a plugin: "
     "its settings and saved layouts, the stream key and the YouTube sign-in (Farmhand keeps its copy)",
+    # A stream plugin sending the stream designed in Stream control (services/stream_control): the design and its files
+    "stream:read": "see the stream designed in Stream control (its layout, words, pictures and music) to send it to its site",
+    # A plugin keeping a copy of its own settings in Farmhand's settings folder (services/plugins/backups.py), for
+    # Farmhand to give back to it (the Plugins page's Restore settings): its secrets included, so said plainly
+    "stream:backup": "keep a copy of its own settings with Farmhand's (in the settings folder), the stream key and the "
+    "sign-in included, so they can be given back to it if it's set up again",
 }
 
 ID = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")
@@ -70,6 +85,9 @@ def check(raw) -> dict:
         "page": _page(raw.get("page")),
         "settings_page": _path(raw, "settings_page"),
         "health": _path(raw, "health"),
+        "stream_control": _stream_control(raw.get("stream_control")),
+        "print": _print(raw.get("print"), permissions),
+        "backup": _backup(raw.get("backup"), permissions),
         "send_files": _send_files(raw.get("send_files"), permissions, raw.get("page")),
     }
 
@@ -107,6 +125,54 @@ def _path(raw: dict, key: str) -> str | None:
     if not isinstance(value, str) or not value.startswith("/") or len(value) > 200:
         raise ValueError(f"The plugin's {key} must be a path on the plugin starting with \"/\", like \"/health\".")
     return value
+
+
+def _stream_control(raw) -> dict | None:
+    """A stream plugin Stream control starts and stops: {"path": "/api/stream-control"} (GET it for how the stream is
+    doing, POST <path>/start and <path>/stop), "site", where it streams to ("YouTube"), shown beside it, and
+    "settings", a page of its own for that site's settings ("/?view=youtube-settings"), opened from Stream control."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("The plugin's stream_control must be an object, like {\"path\": \"/api/stream-control\", \"site\": \"YouTube\"}.")
+    named = {"stream_control path": raw.get("path"), "stream_control site": raw.get("site"),
+             "stream_control settings": raw.get("settings")}
+    path = _path(named, "stream_control path")
+    if path is None:
+        raise ValueError("The plugin's stream_control needs a path, like \"/api/stream-control\".")
+    # settings: a page of the plugin's own for its site's settings (stream key, sign-in...), opened from Stream control
+    return {"path": path, "site": _text(named, "stream_control site", 40), "settings": _path(named, "stream_control settings")}
+
+
+def _print(raw, permissions: list[str]) -> dict | None:
+    """A plugin printers are connected through, which starts the prints Farmhand sends them: {"path": "/farmhand/print"}.
+    Farmhand POSTs {ticket, printer_id, file, size} there and waits for {"sent": where it went}; see docs/plugins.md."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("The plugin's print must be an object, like {\"path\": \"/farmhand/print\"}.")
+    path = _path({"print path": raw.get("path")}, "print path")
+    if path is None:
+        raise ValueError("The plugin's print needs a path, like \"/farmhand/print\".")
+    if "printers:print" not in permissions:
+        raise ValueError("The plugin's print needs the printers:print permission in its manifest's permissions.")
+    return {"path": path}
+
+
+def _backup(raw, permissions: list[str]) -> dict | None:
+    """A plugin keeping a copy of its settings with Farmhand's (stream:backup): {"restore": "/api/farmhand-backup/restore"},
+    the path Farmhand POSTs {saved_at} to when the operator restores them (the plugin then fetches them with GET
+    /plugin-api/v1/backup and its token); see docs/plugins.md."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("The plugin's backup must be an object, like {\"restore\": \"/api/farmhand-backup/restore\"}.")
+    path = _path({"backup restore": raw.get("restore")}, "backup restore")
+    if path is None:
+        raise ValueError("The plugin's backup needs a restore path, like \"/api/farmhand-backup/restore\".")
+    if "stream:backup" not in permissions:
+        raise ValueError("The plugin's backup needs the stream:backup permission in its manifest's permissions.")
+    return {"restore": path}
 
 
 def _page(raw) -> dict | None:

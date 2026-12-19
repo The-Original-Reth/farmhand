@@ -10,6 +10,7 @@ reusing one already there whatever its capitals, and making the rest:
     Projects          each project's own files
     farm-cost         the monthly farm cost records ("farm cost" before: renamed)
     farmhand-configs  the settings copy (Save all / Load all settings) ("Farmhand Configs" before: renamed)
+    backup            the printers' config backups (services/config_backups/)
 
 Files already saved elsewhere stay where they are (Settings offers to move them); only new ones go to the new folders.
 A settings folder that already holds saved settings is never written over without asking.
@@ -24,12 +25,12 @@ from sqlalchemy.orm import Session
 
 from .. import mounts, storage
 from ..models import NetworkShare
-from . import app_settings, config_service, farm_cost, network_shares_service, storage_settings_service
+from . import app_settings, config_backups, config_service, farm_cost, network_shares_service, storage_settings_service
 
 KEY = "save_location"  # the address as typed
 FOLDERS = {
     "stl": storage.STL_FOLDER, "threemf": storage.THREEMF_FOLDER, "project": storage.PROJECTS_FOLDER,
-    "farm_cost": storage.FARM_COST_FOLDER, "config": storage.CONFIG_FOLDER,
+    "farm_cost": storage.FARM_COST_FOLDER, "config": storage.CONFIG_FOLDER, "backups": storage.BACKUP_FOLDER,
 }
 
 
@@ -80,7 +81,8 @@ def describe(db: Session) -> dict:
     """
     The save location as typed (null until it's set), its share as the shares list shows one (connected or not, why
     not, its login without the password, SMB version...; null until set), whether this container may mount shares at
-    all, and the folder each kind of file goes to now.
+    all, the folder each kind of file goes to now, and slow: None (services/nas_wait.py sets it when the NAS was too
+    slow to answer, and answers known() instead).
     """
     config_path = config_service.location_path(db)
     address = app_settings.get(db, KEY)
@@ -95,7 +97,30 @@ def describe(db: Session) -> dict:
             "project": str(storage.effective_root("project")),
             "farm_cost": farm_cost.location_info(db)["path"],
             "config": config_path,
+            "backups": config_backups.location_info(db)["path"],
         },
+        "slow": None,
+    }
+
+
+def known(db: Session) -> dict:
+    """describe() as far as it's known without asking the NAS anything (while it's slow to answer): the share's
+    `mounted` is None, and a folder is the one chosen, or None where it's a default (found on the NAS)."""
+    address = app_settings.get(db, KEY)
+    row = _share_of(db, address)
+    return {
+        "address": address,
+        "share": network_shares_service.share_out(db, row, look=False) if row else None,
+        "capability": mounts.mount_capability(),
+        "folders": {
+            "stl": str(storage.effective_root("stl")) if storage.custom_path("stl") else None,
+            "threemf": str(storage.effective_root("threemf")) if storage.custom_path("threemf") else None,
+            "project": storage.custom_path("project"),
+            "farm_cost": app_settings.get(db, farm_cost.KEY_LOCATION),
+            "config": app_settings.get(db, config_service.KEY_LOCATION),
+            "backups": app_settings.get(db, config_backups.KEY_LOCATION),
+        },
+        "slow": None,
     }
 
 
@@ -107,6 +132,19 @@ def set_save_location(db: Session, data: dict) -> dict:
     replace them with these), else null.
     """
     address = (data.get("address") or "").strip()
+    row, inside = _connected_share(db, data, address)
+    base = _base_folder(row, inside, address)
+    folders = {kind: _folder(base, name) for kind, name in FOLDERS.items()}
+    config_choice = _use_folders(db, folders)
+    app_settings.put(db, KEY, address)
+    db.commit()
+    config_service.mirror_quietly(db)
+    return {**describe(db), "config_choice": config_choice}
+
+
+def _connected_share(db: Session, data: dict, address: str) -> tuple[NetworkShare, str]:
+    """(the share the address is on, the folder inside it the address names, "" for none): the one already set up,
+    its login updated (or connected again) as typed, else a new one, connected."""
     protocol, server, share = mounts.parse_location(address)
     username = (data.get("username") or "").strip() or None
     password = data.get("password") or None
@@ -134,7 +172,12 @@ def set_save_location(db: Session, data: dict) -> dict:
         })  # mounted first: only a share that connects is kept
         row = db.scalar(select(NetworkShare).where(NetworkShare.name == name))
         inside = ""
+    return row, inside
 
+
+def _base_folder(row: NetworkShare, inside: str, address: str) -> Path:
+    """Where everything goes on the connected share (the folder inside it made if need be). ValueError when the share
+    isn't mounted, or the folder can't be made."""
     mount_point = mounts.mount_point_for(row.name)
     if not mounts.is_mounted(mount_point):
         err = mounts.get_error(row.id)
@@ -145,10 +188,15 @@ def set_save_location(db: Session, data: dict) -> dict:
             base.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             raise ValueError(f"Couldn't make {inside} on the share: {e}") from None
+    return base
 
-    folders = {kind: _folder(base, name) for kind, name in FOLDERS.items()}
+
+def _use_folders(db: Session, folders: dict) -> dict | None:
+    """Every folder setting pointed at the save location's folders. What's in its farmhand-configs folder when that
+    already holds saved settings that need a choice (Load them, or replace them), else None."""
     storage_settings_service.save(db, {f"{k}_path": str(folders[k]) for k in ("stl", "threemf", "project")})
     farm_cost.set_location(db, str(folders["farm_cost"]))
+    config_backups.set_location(db, str(folders["backups"]))
 
     config_choice = None
     target = os.path.realpath(folders["config"])
@@ -157,8 +205,4 @@ def set_save_location(db: Session, data: dict) -> dict:
         chosen = config_service.set_location(db, target, "ask")
         if chosen["needs_choice"]:
             config_choice = chosen["found"]  # settings saved there already: the page asks to load or replace them
-
-    app_settings.put(db, KEY, address)
-    db.commit()
-    config_service.mirror_quietly(db)
-    return {**describe(db), "config_choice": config_choice}
+    return config_choice

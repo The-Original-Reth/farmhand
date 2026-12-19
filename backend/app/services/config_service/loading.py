@@ -12,11 +12,13 @@ from sqlalchemy.orm import Session
 
 from ... import config_store, mounts, storage
 from ...models import NetworkShare
+from ..plugins import backups as plugin_backups
 from ..plugins import registry as plugin_registry
+from ..stream_control import settings_copy as stream_control_copy
 from .. import app_settings, library_records, network_shares_service, project_records, project_scan, records_service, storage_settings_service
 
-from .nas_copy import FARM_COST_LOCATION, KEY_LOCATION, _orders_here, describe, inspect_location, location_path, mirror
-from .settings import save_config
+from .nas_copy import BACKUPS_LOCATION, FARM_COST_LOCATION, KEY_LOCATION, _orders_here, describe, inspect_location, location_path, mirror
+from ..farm_settings import save_config
 
 log = logging.getLogger("farmhand.settings")
 
@@ -128,6 +130,16 @@ def restore(db: Session) -> dict:
     save_config(db, {"appearance": doc["appearance"], "preferences": _orders_here(db, doc["preferences"], doc["printer_names"])})
 
     same = _shares_here(db, doc["shares"])
+    _restore_folders(db, doc, same, result)
+    _restore_shares(db, doc, same, result)
+    _restore_records(db, doc, path, result)
+    _restore_plugins(db, doc, path, result)
+    return result
+
+
+def _restore_folders(db: Session, doc: dict, same: dict[str, NetworkShare], result: dict) -> None:
+    """The STL, 3MF and Projects folders, then the farm cost and printer backups folders, from the settings file (on
+    the share here that reaches the same place, see _shares_here)."""
     applied, warnings = storage_settings_service.restore_locations(
         db, *(_moved_onto(doc["storage"][k], same) for k in ("stl_path", "threemf_path", "project_path"))
     )
@@ -144,6 +156,19 @@ def restore(db: Session) -> dict:
         except ValueError as e:
             result["warnings"].append(f"The farm cost folder ({farm_cost_path}) wasn't put back: {e}")
 
+    backups_path = _moved_onto(doc["printer_backups"]["path"], same)
+    if backups_path and backups_path != app_settings.get(db, BACKUPS_LOCATION):
+        from ..config_backups import set_location as set_backups_location  # (config_backups reads these settings itself)
+
+        try:
+            set_backups_location(db, backups_path)
+            result["restored"].append("printer backups folder")
+        except ValueError as e:
+            result["warnings"].append(f"The printer backups folder ({backups_path}) wasn't put back: {e}")
+
+
+def _restore_shares(db: Session, doc: dict, same: dict[str, NetworkShare], result: dict) -> None:
+    """Each network share in the settings file added, unless one here already reaches the same NAS folder."""
     for entry in doc["shares"]:
         label = entry.get("name") or "(unnamed)"
         if label in same:
@@ -161,7 +186,10 @@ def restore(db: Session) -> dict:
         else:
             result["shares_kept"].append(label)
 
-    # The printers/ and models/ files, and between them every file Farmhand doesn't have yet: only ever adds
+
+def _restore_records(db: Session, doc: dict, path: str, result: dict) -> None:
+    """The printers/ and models/ files beside the settings file, and the files Farmhand doesn't have yet."""
+    # between the two, every file Farmhand doesn't have yet: only ever adds
     brought_in: dict = {}
     records = records_service.restore_all(db, path, lambda: brought_in.update(bring_in_files(db, result["warnings"])))
     result["warnings"] += records.pop("warnings")
@@ -173,14 +201,23 @@ def restore(db: Session) -> dict:
     result["brought_in"] = brought_in
     # the printer orders once more, now the printers from the printers/ files are here too (a new Farmhand had none)
     ordered = _orders_here(db, doc["preferences"], doc["printer_names"])
-    save_config(db, {"preferences": {k: ordered[k] for k in ("farm_cost_order", "monitor_order") if k in ordered}})
+    save_config(db, {"preferences": {k: ordered[k] for k in ("farm_cost_order", "monitor_order", "monitor_hidden") if k in ordered}})
+
+
+def _restore_plugins(db: Session, doc: dict, path: str, result: dict) -> None:
+    """The plugins installed there, their own settings copies, and Stream control's design."""
     # the plugins installed there, each one not here yet registered again: without a token (the file never has one)
     plugins = plugin_registry.restore_entries(db, doc["plugins"])
     result["warnings"] += plugins.pop("warnings")
     result["plugins"] = plugins
+    # each plugin's own copy of its settings (stream:backup), for giving back to it from the Plugins page
+    if plugin_backups.read_all(db, Path(path)):
+        result["restored"].append("plugins' settings copies")
     if plugins["added"]:
         result["restored"].append("plugins")
-    return result
+    # Stream control's design, layouts and schedule, on a Farmhand that has none of its own yet
+    if stream_control_copy.restore(db, doc.get("stream_control")):
+        result["restored"].append("Stream control")
 
 
 def bring_in_files(db: Session, warnings: list[str]) -> dict:

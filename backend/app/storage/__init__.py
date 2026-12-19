@@ -31,6 +31,7 @@ marker file, and writes to a chosen folder are refused when the marker is gone.
 from __future__ import annotations
 
 from .roots import (
+    BACKUP_FOLDER,
     CONFIG_FOLDER,
     FARM_COST_FOLDER,
     FOLDER_LABELS,
@@ -65,6 +66,7 @@ from .writing import (
     save_upload,
     write_bytes_atomically,
     write_text_atomically,
+    written_whole,
 )
 from .deleting import (
     delete_files,
@@ -76,6 +78,7 @@ from .locations import (
     browse_root,
     create_folder,
     folder_status,
+    inside_by_path,
     is_inside,
     is_persistent,
     list_subdirs,
@@ -111,6 +114,7 @@ __all__ = [
     "effective_root",
     "ensure_ready_folder",
     "folder_status",
+    "inside_by_path",
     "is_inside",
     "is_managed_layout",
     "is_persistent",
@@ -137,6 +141,7 @@ __all__ = [
     "validate_location",
     "write_bytes_atomically",
     "write_text_atomically",
+    "written_whole",
     "deleting",
     "locations",
     "roots",

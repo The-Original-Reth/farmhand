@@ -24,8 +24,9 @@ class Bundle(HasNotes, Base):
     many-to-many, via BundleSourceModel, not a single source_model_id FK.
 
     What's still 1:1 and still locked for the bundle's whole life, per
-    spec: the printer. printer_id is set once at bundle creation and never
-    changed.
+    spec: the printer. printer_id is set once at bundle creation. It changes
+    only when that printer turns out to be a preset of another and becomes one
+    of its printer profiles (services/printer_to_profile.py).
     """
 
     __tablename__ = "bundles"

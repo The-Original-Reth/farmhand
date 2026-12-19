@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { c } from "../theme.js";
 import { foldHeading, headerButton, panelBox, uiText } from "../styles.js";
 import { errorText, getMoonrakerStatus, getPrintStats, syncPrinterHistory } from "../api.js";
@@ -8,6 +8,7 @@ import { SectionToggle, StatTile } from "../components/common/ui.jsx";
 import { fmtDuration, fmtMetres, fmtWhen } from "../lib/format.js";
 import { ArchiveSummary, ConnectionLine, useLiveStatus } from "./connectionCard.jsx";
 import { JobProgress } from "./JobProgress.jsx";
+import { WebUiButton } from "./PrinterWebUi.jsx";
 
 const MOONRAKER_LOOK_MS = 10000; // how often the open printer page looks at the printer (connection and the print running)
 
@@ -85,8 +86,8 @@ export function useMoonraker(printerId, key, onSynced) {
   return { status, stats, syncing, syncError, syncTick, sync: () => sync() };
 }
 
-// Connection + the printer's own lifetime statistics, with "Open Mainsail" and "Sync now". Folds away (open/onToggle).
-export function MoonrakerCard({ printer, mr, open = true, onToggle }) {
+// Connection + the printer's own lifetime statistics, with "Open Mainsail" (or Fluidd) and "Sync now". Folds away (open/onToggle).
+export function MoonrakerCard({ printer, mr, summary, open = true, onToggle }) {
   const { status, stats, syncing, syncError } = mr;
   const totals = stats?.totals;
   const archive = stats?.archive;
@@ -94,31 +95,30 @@ export function MoonrakerCard({ printer, mr, open = true, onToggle }) {
   let line = "Checking the connection…";
   if (status) {
     if (status.reachable) {
-      const ready = status.klippy_state === "ready";
+      const ready = status.klippyState === "ready";
       dot = ready ? c.green : c.amber;
-      line = `Connected${status.klippy_state ? ` · Klipper ${status.klippy_state}` : ""}${status.moonraker_version ? ` · Moonraker ${status.moonraker_version}` : ""}`;
+      line = `Connected${status.klippyState ? ` · Klipper ${status.klippyState}` : ""}${status.moonrakerVersion ? ` · Moonraker ${status.moonrakerVersion}` : ""}`;
     } else {
       dot = c.danger;
       line = status.error || "Can't reach Moonraker.";
     }
   }
-  const lastSync = stats?.last_sync_at || status?.last_sync_at;
-  const lastSyncError = syncError || stats?.last_sync_error;
+  const lastSync = stats?.lastSyncAt || status?.lastSyncAt;
+  const lastSyncError = syncError || stats?.lastSyncError;
 
   return (
     <div data-testid="moonraker-card">
       <div style={foldHeading(open)}>
-        <SectionToggle open={open} onToggle={onToggle} controlsId="moonraker-card-body" testId="toggle-connection" indent={20}>
-          Connection and statistics
-        </SectionToggle>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <SectionToggle open={open} onToggle={onToggle} controlsId="moonraker-card-body" testId="toggle-connection">
+            Moonraker
+          </SectionToggle>
+          {!open && summary}
+        </div>
         {open && (
         <div style={{ display: "flex", gap: 8 }}>
-          {printer.mainsailUrl && (
-            <a data-testid="open-mainsail" href={printer.mainsailUrl} target="_blank" rel="noreferrer" style={headerButton()} title={printer.mainsailUrl}>
-              <ExternalLink size={12} />
-              Open Mainsail
-            </a>
-          )}
+          {/* Mainsail or Fluidd: inside Farmhand, or in a new window */}
+          <WebUiButton printer={printer} orDash={false} />
           <button
             data-testid="moonraker-sync"
             onClick={mr.sync}
@@ -141,18 +141,18 @@ export function MoonrakerCard({ printer, mr, open = true, onToggle }) {
             testId="moonraker-job"
             file={status.print.file}
             progress={status.print.progress}
-            printed={status.print.print_duration}
-            left={status.print.state === "printing" ? status.print.time_remaining : null}
+            printed={status.print.printDuration}
+            left={status.print.state === "printing" ? status.print.timeRemaining : null}
             paused={status.print.state === "paused"}
             note={status.print.state === "paused" ? "paused" : null}
           />
         )}
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8, marginTop: 12 }}>
-          <StatTile label="Prints" value={totals ? totals.total_jobs.toLocaleString() : "—"} hint="All jobs the printer has recorded" />
-          <StatTile label="Print time" value={totals ? fmtDuration(totals.total_print_time) : "—"} hint="Time spent printing (pauses not counted)" />
-          <StatTile label="Filament used" value={totals ? fmtMetres(totals.total_filament_used) : "—"} />
-          <StatTile label="Longest print" value={totals ? fmtDuration(totals.longest_print) : "—"} />
+          <StatTile label="Prints" value={totals ? totals.totalJobs.toLocaleString() : "—"} hint="All jobs the printer has recorded" />
+          <StatTile label="Print time" value={totals ? fmtDuration(totals.totalPrintTime) : "—"} hint="Time spent printing (pauses not counted)" />
+          <StatTile label="Filament used" value={totals ? fmtMetres(totals.totalFilamentUsed) : "—"} />
+          <StatTile label="Longest print" value={totals ? fmtDuration(totals.longestPrint) : "—"} />
         </div>
 
         <div data-testid="moonraker-sync-state" style={uiText(12, lastSyncError ? c.amber : c.textFaint, { marginTop: 10, lineHeight: 1.6 })}>

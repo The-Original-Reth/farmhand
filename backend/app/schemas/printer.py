@@ -36,6 +36,8 @@ def _camera_address(v: str | None) -> str | None:
     if len(v) > 255:
         raise ValueError("That camera address is too long")
     if "://" in v:
+        if any(c.isspace() for c in v):
+            raise ValueError("A camera address has no spaces in it")
         if not v.lower().startswith(("rtsp://", "rtsps://")):
             raise ValueError("A camera address is an IP address, or a whole address starting with rtsp://")
     elif not re.fullmatch(r"[A-Za-z0-9.\-]+(:\d{1,5})?", v):
@@ -56,6 +58,8 @@ class PrinterCreate(BaseModel):
     prusalink_username: str | None = None
     prusalink_password: str | None = None
     camera_address: str | None = None
+    camera_network: Literal["wired", "wireless", ""] | None = None  # the Camera switch (see PrinterUpdate)
+    status_from: str | None = None  # a Prusa printer connected through a plugin (Prusa Connect) instead of PrusaLink
 
     @field_validator("moonraker_url", "prusalink_url")
     @classmethod
@@ -179,14 +183,25 @@ class PrinterOut(BaseModel):
     notes_updated_at: dt.datetime | None = None
     moonraker_url: str | None = None  # where Farmhand reaches its Moonraker (the override, else <IP>:7125)
     moonraker_url_override: str | None = None  # what was set for it, if anything
-    mainsail_url: str | None = None
+    mainsail_url: str | None = None  # its web page on port 80: Mainsail or Fluidd, as web_ui says
+    web_ui: str | None = None  # "Mainsail" | "Fluidd" for a Klipper printer (Mainsail until found); null for a Prusa
     has_moonraker_api_key: bool = False  # the key itself is never returned
     connection_type: str = "moonraker"  # "moonraker" | "prusalink"
     prusalink_url: str | None = None  # where Farmhand reaches its PrusaLink (the override, else http://<IP>)
     prusalink_url_override: str | None = None
     prusalink_username: str | None = None
     has_prusalink_password: bool = False  # the password itself is never returned
+    # A Prusa printer connected through a plugin (its id, e.g. "prusa-connect") instead of its own PrusaLink: its status
+    # and prints go through the plugin. null = its PrusaLink (the default). status_from_name: the plugin's name.
+    # status_link: the printer's page on the plugin's side (on Prusa Connect), from its latest report, or null.
+    status_from: str | None = None
+    status_from_name: str | None = None
+    status_link: str | None = None
     camera_address: str | None = None  # a camera Farmhand plays itself (a Buddy3D's): its IP, or an rtsp:// URL
+    # Which of its IPs its cameras are reached at: "wired" | "wireless" | null (no IP). camera_network_choice: the Camera
+    # switch as set (null: not chosen, so its wired IP when it has one, else its wireless one).
+    camera_network: str | None = None
+    camera_network_choice: str | None = None
     # The 1500-hour service reminder Farmhand keeps: {state: waiting | off | ok | due, enabled, interval_hours,
     # hours_since, started_at, last_done: {done_at, hours, note} | null}
     service: dict | None = None
@@ -201,6 +216,7 @@ class DiscoveredPrinterOut(BaseModel):
     connection_type: str  # what POST /printers is given for it: "moonraker" | "prusalink"
     address: str  # where Farmhand would reach it, e.g. http://10.0.6.21:7125
     web_url: str | None = None  # its own web page (Mainsail / Fluidd)
+    web_ui: str | None = None  # which: "Mainsail" | "Fluidd"; None when the page didn't say (or a Prusa)
     hostname: str | None = None  # the machine's own name, a suggestion for the printer's
     firmware: str | None = None  # "Klipper" | "Kalico" | "Prusa"; None when it wouldn't say (it wants an API key)
     version: str | None = None  # of the API it answered on (Moonraker's version)
@@ -237,8 +253,14 @@ class PrinterUpdate(BaseModel):
     prusalink_url: str | None = None
     prusalink_username: str | None = None
     prusalink_password: str | None = None
+    # A Prusa printer: take its status from this plugin (one granted printers:report, GET /printers/status-reporters),
+    # or "" for its own PrusaLink again. Left out: unchanged.
+    status_from: str | None = None
     # A camera Farmhand plays itself (a Buddy3D's): its IP or an rtsp:// URL. Blank (or null) removes it.
     camera_address: str | None = None
+    # The Camera switch: its cameras reached at its "wired" or "wireless" IP. "" (or null) goes back to the default (its
+    # wired IP when it has one, else its wireless one). Refused when the printer has no IP of that kind.
+    camera_network: Literal["wired", "wireless", ""] | None = None
 
     @field_validator("moonraker_url", "prusalink_url")
     @classmethod
@@ -259,3 +281,13 @@ class PrinterUpdate(BaseModel):
         if not v:
             raise ValueError("A printer needs a name")
         return v
+
+
+class PrinterToProfileOut(BaseModel):
+    """What making a printer a printer profile of another would do, a plain line each."""
+
+    printer: str
+    target: str
+    moves: list[str]
+    lost: list[str]
+    blockers: list[str]  # why it can't be done; empty when it can

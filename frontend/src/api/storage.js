@@ -19,6 +19,9 @@ const normalizeStorage = (r) => ({
   threemf: normalizeLocation(r.threemf),
   project: normalizeLocation(r.project), // project files: each project's own files (its CAD files)
   outside: r.outside, // { stl, threemf, project }: versions whose files are still outside the selected locations
+  // "The NAS is slow to answer…" when the API gave up waiting on the NAS: each folder's status is then all null (not
+  // known yet); ask again in a few seconds
+  slow: r.slow || null,
 });
 
 export const getStorageSettings = async () => normalizeStorage(await request("/settings/storage"));
@@ -68,18 +71,20 @@ const normalizeShare = (s) => ({
 
 // The save location: one place on the NAS everything goes in. { address (null until set), share (its share as the
 // shares list has one, null until set), capability (may this container mount shares), folders: { stl, threemf, project,
-// farmCost, config } }
+// farmCost, config, backups }, slow }. slow: "The NAS is slow to answer…" when the API gave up waiting on the NAS and
+// answered what it knows without it (a share's mounted is then null, a default folder null); ask again in a few seconds.
 const normalizeSaveLocation = (r) => ({
   address: r.address,
   share: r.share ? normalizeShare(r.share) : null,
   capability: r.capability || null,
-  folders: { stl: r.folders.stl, threemf: r.folders.threemf, project: r.folders.project, farmCost: r.folders.farm_cost, config: r.folders.config },
+  folders: { stl: r.folders.stl, threemf: r.folders.threemf, project: r.folders.project, farmCost: r.folders.farm_cost, config: r.folders.config, backups: r.folders.backups || null },
+  slow: r.slow || null,
 });
 
 export const getSaveLocation = async () => normalizeSaveLocation(await request("/settings/storage/save-location"));
 
-// Connects to the address (reusing the share already there) and uses or makes STL, 3MF, Projects, Farm cost and
-// farmhand-configs inside it. configChoice: what's in farmhand-configs when it already holds saved settings (ask to
+// Connects to the address (reusing the share already there) and uses or makes STL, 3MF, Projects, Farm cost,
+// farmhand-configs and backup inside it. configChoice: what's in farmhand-configs when it already holds saved settings (ask to
 // load or replace them), else null. A blank password keeps the saved one.
 // domain and version (Advanced): the workgroup, and the SMB / NFS version ("" = worked out by itself); left out, the
 // share's stay as they are
@@ -99,7 +104,7 @@ export const setSaveLocation = async ({ address, username, password, domain, ver
 
 export const getShares = async () => {
   const r = await request("/settings/storage/shares");
-  return { shares: r.shares.map(normalizeShare), capability: r.capability };
+  return { shares: r.shares.map(normalizeShare), capability: r.capability, slow: r.slow || null }; // slow: as the save location's
 };
 
 export const reconnectShare = async (id) =>

@@ -31,10 +31,10 @@ export const NOTE_KINDS = {
   },
   // a printer's 1500-hour service: the owner is the printer
   service: {
-    read: (p) => ({ saved: p.service.notes, rev: p.service.notes_revision, updatedAt: p.service.notes_updated_at }),
+    read: (p) => ({ saved: p.service.notes, rev: p.service.notesRevision, updatedAt: p.service.notesUpdatedAt }),
     save: (id, notes, baseRevision) => saveServiceNotes({ printerId: id, notes, baseRevision }),
     apply: (out, data) => data.putPrinter(out.printer),
-    description: (p) => `About this printer's ${Math.floor(p.service.interval_hours).toLocaleString()}-hour service: what it involves, parts to have ready.`,
+    description: (p) => `About this printer's ${Math.floor(p.service.intervalHours).toLocaleString()}-hour service: what it involves, parts to have ready.`,
     placeholder: "Nothing written yet. Notes you add here are kept in Farmhand with this printer's service.",
     storage: { draft: "farmhand.serviceNotesDraft", collapsed: "farmhand.serviceNotesCollapsed" },
   },

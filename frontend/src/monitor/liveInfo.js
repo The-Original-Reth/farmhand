@@ -24,7 +24,7 @@ export function liveText(source, m) {
 const VIDEO_SERVICES = ["webrtc-go2rtc", "webrtc-camerastreamer", "farmhand-go2rtc", "iframe"];
 export function ustreamerStateUrl(cam) {
   if (VIDEO_SERVICES.includes(cam.service)) return null;
-  for (const u of [cam.stream_url, cam.snapshot_url]) {
+  for (const u of [cam.streamUrl, cam.snapshotUrl]) {
     if (!u || !/[?&]action=(stream|snapshot)\b/.test(u)) continue;
     try {
       const x = new URL(u, window.location.href);

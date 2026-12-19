@@ -130,7 +130,8 @@ def test_a_new_token_ends_the_old_one(api):
     assert new != old and r.json()["plugin"]["permissions"] == ["printers:read"]  # the same permissions
     assert api.get("/plugin-api/v1/me", headers=bearer(old)).status_code == 401
     me = api.get("/plugin-api/v1/me", headers=bearer(new)).json()
-    assert me == {"plugin_id": "stream", "permissions": ["printers:read"], "api_version": "1", "address": "http://stream:8080"}
+    assert me == {"plugin_id": "stream", "permissions": ["printers:read"], "api_version": "1", "boot": events.BOOT,
+                  "address": "http://stream:8080"}
     assert api.get("/plugins/stream").json()["token_last_used_at"] is not None
     assert api.post("/plugins/nothing/token").status_code == 404
 
@@ -204,11 +205,11 @@ def test_printers_have_addresses_and_never_secrets(api, moonraker):
     assert r.status_code == 200
     assert "moon-secret-key" not in r.text and "prusa-secret-pw" not in r.text
     assert r.json() == {"printers": [
-        {"id": 2, "name": "Core One", "kind": None, "connection_type": "prusalink",
+        {"id": 2, "name": "Core One", "kind": None, "connection_type": "prusalink", "status_from": None, "web_ui": None,
          "printer_profiles": [], "default_printer_profile": None, "addresses": {
             "wired_ip": "10.0.6.30", "wireless_ip": None, "moonraker_url": None, "mainsail_url": None,
             "prusalink_url": "http://10.0.6.30", "camera_address": "10.0.6.40"}},
-        {"id": 1, "name": "VT 1190", "kind": "Voron", "connection_type": "moonraker",
+        {"id": 1, "name": "VT 1190", "kind": "Voron", "connection_type": "moonraker", "status_from": None, "web_ui": "Mainsail",
          "printer_profiles": [], "default_printer_profile": None, "addresses": {
             "wired_ip": "10.0.6.21", "wireless_ip": "10.0.7.21", "moonraker_url": "http://10.0.6.21:7125",
             "mainsail_url": "http://10.0.6.21/", "prusalink_url": None, "camera_address": None}},
@@ -240,11 +241,14 @@ def test_cameras_with_a_stream_address_for_ffmpeg(api, moonraker, monkeypatch):
     assert r.status_code == 200
     core, voron = r.json()["printers"]
     assert core["printer_name"] == "Core One" and core["error"] is None
+    # the Buddy3D, which Farmhand relays: read from Farmhand's go2rtc, at the address the plugin reached Farmhand at
+    # ("testserver" here), so the camera sends its video once however many read it
+    relayed = f"rtsp://testserver:8554/farmhand_{core['printer_id']}"
     assert core["cameras"][0] | {"ffmpeg_input": None} == {
-        "name": "Camera", "kind": "rtsp", "url": "rtsp://10.0.6.40/live", "ffmpeg_input": None, "rotation": 0,
+        "name": "Camera", "kind": "rtsp", "url": relayed, "ffmpeg_input": None, "rotation": 0,
         "flip_horizontal": False, "flip_vertical": False, "ffmpeg_filters": [], "aspect_ratio": "16:9", "target_fps": 15,
         "snapshot_url": None, "error": None}
-    assert core["cameras"][0]["ffmpeg_input"][-2:] == ["-i", "rtsp://10.0.6.40/live"]
+    assert core["cameras"][0]["ffmpeg_input"][-2:] == ["-i", relayed]
     bed, nozzle, odd = voron["cameras"]
     assert (bed["kind"], bed["url"]) == ("mjpeg", "http://10.0.6.21/webcam/?action=stream")
     assert bed["ffmpeg_input"][-4:] == ["-f", "mpjpeg", "-i", "http://10.0.6.21/webcam/?action=stream"]
@@ -486,3 +490,41 @@ def test_stream_migrate_needs_its_own_permission(api):
         r = call("/plugin-api/v1/stream/migrate", headers=bearer(token))
         assert r.status_code == 403 and "stream:migrate" in r.json()["detail"]
     assert "stream:migrate" in manifest.PERMISSIONS
+
+
+# ------------------------------------------------------------------ v1's shapes, pinned (v1 only ever gains fields)
+
+
+def test_farms_v1_shape_is_pinned(api):
+    token = install(api)
+    r = api.get("/plugin-api/v1/farm", headers=bearer(token)).json()
+    assert set(r) >= {"scheme", "mode", "colors", "time_zone"}
+    assert set(r["colors"]) >= {
+        "amber", "amberBorder", "amberDim", "bg", "border", "borderStrong", "danger", "dangerDim", "fileName", "green",
+        "greenBorder", "greenDim", "heading", "onAccent", "onDanger", "onTeal", "panel", "panelAlt", "panelHover",
+        "projectOnly", "teal", "tealBorder", "tealDim", "textFaint", "textMuted", "textPrimary"}
+
+
+def test_cameras_and_events_v1_shapes_are_pinned(api, moonraker, monkeypatch):
+    monkeypatch.setattr(go2rtc, "register", lambda name, source: None)
+    token = install(api)
+    api.post("/printers", json={"name": "VT 1190", "wired_ip": "10.0.6.21"})
+    moonraker.webcams = [{"name": "Bed", "enabled": True, "service": "mjpegstreamer", "stream_url": "/webcam/?action=stream"}]
+    printer = api.get("/plugin-api/v1/cameras", headers=bearer(token)).json()["printers"][0]
+    assert set(printer) >= {"printer_id", "printer_name", "cameras", "error"}
+    assert set(printer["cameras"][0]) >= {
+        "name", "kind", "url", "ffmpeg_input", "rotation", "flip_horizontal", "flip_vertical", "ffmpeg_filters",
+        "aspect_ratio", "target_fps", "snapshot_url", "error"}
+
+    events.reset()
+
+    async def one_event():
+        stream = events.stream(keepalive=5)
+        await stream.__anext__()
+        events.observe(1, "VT 1190", {"state": None, "file": None, "progress": None, "error": None})
+        events.observe(1, "VT 1190", {"state": "printing", "file": "Frog.gcode", "progress": 1.0, "error": None})
+        line = await stream.__anext__()
+        await stream.aclose()
+        return json.loads(line.split("data: ")[1])
+
+    assert set(asyncio.run(one_event())) >= {"id", "type", "at", "printer_id", "printer_name", "file", "progress"}

@@ -7,23 +7,26 @@ from .network_share import NetworkShare
 from .printer import Printer
 from .printer_connection import (
     GcodeFilament,
+    PrintedFileEstimate,
     PrinterConnection,
     PrinterEnergyReading,
     PrinterServiceNote,
     PrinterServiceReminder,
+    PrinterWebUi,
     PrintJob,
 )
 from .source_model import SourceFileType, SourceModel, SourceModelVersion
-from .printer_camera import PrinterCamera
+from .printer_camera import PrinterCamera, PrinterCameraNetwork
+from .printer_config_backup import PrinterConfigBackup, PrinterConfigBackupFile, PrinterSshCheck
 from .printer_note import PrinterNote
-from .plugin import Plugin, PluginConnection, PluginHandover, PluginToken
+from .plugin import Plugin, PluginAsks, PluginBackup, PluginConnection, PluginHandover, PluginToken
 from .project import (
     Project, ProjectBundle, ProjectCadFile, ProjectCadFilePosition, ProjectCadVersion, ProjectDocFile, ProjectDocFilePosition,
     ProjectDocVersion, ProjectFolder, ProjectModelComponent,
     ProjectPart, ProjectPrinter, ProjectSourceModel, ProjectStlFile, ProjectStlFileComponent, ProjectStlVersion,
     ProjectThreemfFile, ProjectThreemfGcode, ProjectThreemfVersion,
 )
-from .prusalink import MaintenanceEntry, PrusaLinkConnection
+from .prusalink import MaintenanceEntry, PrinterStatusSource, PrusaLinkConnection
 from .source_model_note import SourceModelNote
 from .sub_printer import (
     BundleVersionSubPrinter, DefaultSubPrinter, SubPrinter, SubPrinterAlias, SubPrinterPart, SubPrinterSettingsCopy,
@@ -37,18 +40,27 @@ __all__ = [
     "PrinterConnection",
     "PrinterServiceReminder",
     "PrinterServiceNote",
+    "PrinterWebUi",
     "PrinterEnergyReading",
     "PrintJob",
     "GcodeFilament",
+    "PrintedFileEstimate",
     "PrusaLinkConnection",
+    "PrinterStatusSource",
     "MaintenanceEntry",
     "SourceModel",
     "SourceModelVersion",
     "PrinterCamera",
+    "PrinterCameraNetwork",
+    "PrinterConfigBackup",
+    "PrinterConfigBackupFile",
+    "PrinterSshCheck",
     "PrinterNote",
     "Plugin",
     "PluginConnection",
     "PluginHandover",
+    "PluginAsks",
+    "PluginBackup",
     "PluginToken",
     "Project",
     "ProjectBundle",

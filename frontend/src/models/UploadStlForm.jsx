@@ -4,6 +4,7 @@ import { uiText } from "../styles.js";
 import { addSourceModelVersion, createSourceModel } from "../api.js";
 import { useData } from "../data.jsx";
 import { useAction } from "../hooks/useAction.js";
+import { useUpload } from "../hooks/useUpload.js";
 
 import { ModalActions } from "../components/common/dialogs.jsx";
 import { Dropzone, TextField } from "../components/common/fields.jsx";
@@ -15,6 +16,7 @@ export function UploadStlForm({ onClose }) {
   const [note, setNote] = useState("");
   const [choice, setChoice] = useState(null); // null = take the default; "new"; or the id of an existing model
   const { busy: submitting, error: errorMsg, setError: setErrorMsg, run } = useAction();
+  const upload = useUpload();
 
   const handleFile = (f) => {
     setFile(f);
@@ -38,8 +40,8 @@ export function UploadStlForm({ onClose }) {
     if (!file) return setErrorMsg("Choose an STL / OBJ / STEP file first.");
     if (!name.trim()) return setErrorMsg("Give it a name.");
     await run(async () => {
-      if (target) await addSourceModelVersion({ modelId: target.id, file, note: note.trim() });
-      else await createSourceModel({ name: name.trim(), file });
+      if (target) await upload.send([file], (t) => addSourceModelVersion({ modelId: target.id, file, note: note.trim() }, t));
+      else await upload.send([file], (t) => createSourceModel({ name: name.trim(), file }, t));
       await refresh();
       onClose();
     });
@@ -77,7 +79,7 @@ export function UploadStlForm({ onClose }) {
         </div>
       )}
       {target && <TextField label="What changed? (optional)" value={note} onChange={setNote} placeholder="e.g. thicker legs" />}
-      <ModalActions onClose={onClose} onSubmit={handleSubmit} actionLabel={target ? "Add as new version" : "Add to library"} submitting={submitting} errorMsg={errorMsg} />
+      <ModalActions onClose={onClose} onSubmit={handleSubmit} actionLabel={target ? "Add as new version" : "Add to library"} submitting={submitting} errorMsg={errorMsg} upload={upload} />
     </>
   );
 }
