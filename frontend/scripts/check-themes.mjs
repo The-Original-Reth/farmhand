@@ -52,8 +52,13 @@ for (const [slicer, modes] of Object.entries(SLICER_SCHEMES)) {
     if (bad.length) failures++;
   }
 }
-// The colours no scheme changes: a camera's labels and messages over its black picture
-for (const [n, fg, bg] of [["camera label on camera", FIXED.cameraText, FIXED.camera], ["camera message on camera", FIXED.cameraMessage, FIXED.camera]]) {
+// The colours no scheme changes: a camera's labels and messages over its black picture, and a report PDF's text on its
+// white page and its shaded rows
+for (const [n, fg, bg] of [
+  ["camera label on camera", FIXED.cameraText, FIXED.camera], ["camera message on camera", FIXED.cameraMessage, FIXED.camera],
+  ["PDF text on paper", FIXED.pdfText, FIXED.pdfPaper], ["PDF faint text on paper", FIXED.pdfMuted, FIXED.pdfPaper],
+  ["PDF text on a shaded row", FIXED.pdfText, FIXED.pdfBand], ["PDF faint text on a shaded row", FIXED.pdfMuted, FIXED.pdfBand],
+]) {
   const r = ratio(fg, bg);
   console.log(`${r < MIN ? "FAIL" : "ok  "} ${n} at ${r.toFixed(1)}:1`);
   if (r < MIN) failures++;

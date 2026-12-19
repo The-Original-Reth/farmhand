@@ -445,7 +445,7 @@ schedule (see "Stream control")
 filament, and the most printed models and projects (see "Statistics")
 
 **Reports** — the farm over one month, one year or any dates: Statistics, Farm cost and Power side by side, by
-printer and by month, with a CSV to download (see "Reports")
+printer and by month, with a CSV or a PDF to download (see "Reports")
 
 **Tools** — a list of websites you use around the farm, each opening in a new tab. **Add** puts a new one at the end
 (an address without `https://` gets it added); each line has **Edit** and **Delete** at its end, and its handle on
@@ -986,6 +986,12 @@ way its own page works it out, for just those days.
 - **Most printed models** and **projects** (the top 10), as on Statistics.
 - **Download CSV** saves the printer and month tables as a spreadsheet, named for the period
   (`farmhand - report - nov 2026.csv`, `... - year 2026.csv`, `... - 2026-10-15 to 2026-11-20.csv`).
+- **Download PDF** saves the whole report as a document to print or send on: the period, the totals, what isn't
+  known, by printer, by month, power, and the most printed models and projects, on A4 landscape pages numbered "Page
+  1 of 3". It's made in the browser, like the CSV, and named the same way (`farmhand - report - nov 2026.pdf`). A
+  long printer list carries on over pages with its column headings repeated; a name too long for its column is cut
+  short with "…" (the CSV has it whole). Its fonts are the ones every PDF reader has built in, so an estimated figure
+  shows **~** rather than **≈**, and letters outside Western European ones print as "?".
 
 As on the other pages, what isn't known is said rather than guessed: prints without a known weight or filament price,
 filament that's the slicer's estimate (**≈**), months with no price per kWh (set one on the Power page), and a power
