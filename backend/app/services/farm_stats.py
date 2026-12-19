@@ -356,6 +356,32 @@ def _top(db: Session, picked: list[PrintJob], weights: dict[int, tuple[float | N
     )
 
 
+def between(db: Session, ids: list[int], windows: list[dict], now: dt.datetime) -> dict:
+    """
+    The figures of those printers over the periods `windows` (as periods gives them, oldest first, side by side: the
+    Reports page's months of the days it covers), all of them counted:
+      printers: {printer id: figures over them all}, periods: {key: the printers' figures together},
+      farm: the printers' figures together over them all, totals, models, projects: as stats gives them.
+    """
+    jobs, no_start = _jobs(db, ids, windows)
+    per_printer, started_in = _by_period(jobs, ids, windows, now)
+    keys = [w["key"] for w in windows]
+    elapsed = {w["key"]: w["elapsed"] for w in windows}
+    seconds = sum(elapsed.values())
+    picked = [j for j in jobs if j.id in started_in]
+    farm_all = _summed([per_printer[pid][k] for pid in ids for k in keys])
+    totals, weights = _totals(db, picked, no_start, farm_all, seconds * len(ids))
+    models, projects = _top(db, picked, weights)
+    return {
+        "printers": {pid: _figures(_summed([per_printer[pid][k] for k in keys]), seconds) for pid in ids},
+        "periods": {k: _figures(_summed([per_printer[pid][k] for pid in ids]), elapsed[k] * len(ids)) for k in keys},
+        "farm": _figures(farm_all, seconds * len(ids)),
+        "totals": totals,
+        "models": models,
+        "projects": projects,
+    }
+
+
 def stats(db: Session, *, by: str = "month", count: int = 12, period: str | None = None, tz: str | None = None,
           now: dt.datetime | None = None) -> dict:
     """

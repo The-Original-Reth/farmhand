@@ -115,7 +115,7 @@ Moonraker API key and PrusaLink password (asked for, so a restore connects strai
 **Frontend**: `src/api.js` is the single HTTP client: it re-exports `src/api/<area>.js` (client, printers, library,
 projects, farmCost, storage, settings, plugins), so components always import from `api.js`. It also normalizes API shapes
 into the shapes the UI components use. The API host comes from the browser's own hostname at runtime (port 4545), and
-`VITE_API_BASE` overrides it. `src/` has one folder per area (models, bundles, printers, power, storage, settings,
+`VITE_API_BASE` overrides it. `src/` has one folder per area (models, bundles, printers, power, reports, storage, settings,
 monitor, notes, compare, plugins). Colours come from `palettes.js`/`theme.js`; don't hard-code colours, or the
 contrast check stops covering them (ones no scheme changes, like the white behind previews, are `fixed` there).
 

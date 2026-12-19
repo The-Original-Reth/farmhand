@@ -97,6 +97,7 @@
   ["GET", "/projects/{project_id}/threemf/{file_id}/versions/{version}/gcode"],
   ["GET", "/projects/{project_id}/threemf/{file_id}/versions/{version}/preview"],
   ["GET", "/projects/{project_id}/threemf/{file_id}/versions/{version}/view"],
+  ["GET", "/reports"],
   ["GET", "/settings/config"],
   ["GET", "/settings/config/location/inspect"],
   ["GET", "/settings/storage"],

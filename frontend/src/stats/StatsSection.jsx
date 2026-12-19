@@ -81,7 +81,7 @@ function PrinterTable({ printers, selected }) {
 const RANK_COLS = "28px minmax(140px, 1fr) 50px 64px 64px 72px 70px 80px";
 
 // The most printed models or projects
-function RankTable({ testId, first, rows, none }) {
+export function RankTable({ testId, first, rows, none }) {
   return (
     <div data-testid={testId} style={panelBox({ overflowX: "auto" })}>
       <div style={{ minWidth: 640 }}>
@@ -115,7 +115,7 @@ function RankTable({ testId, first, rows, none }) {
 }
 
 // What isn't known, said plainly under a figure or table (nothing when everything is)
-function Gaps({ testId, items }) {
+export function Gaps({ testId, items }) {
   const shown = items.filter(Boolean);
   if (!shown.length) return null;
   return (
