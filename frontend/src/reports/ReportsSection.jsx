@@ -1,35 +1,30 @@
 import { useEffect, useMemo, useState } from "react";
-import { Download } from "lucide-react";
+import { Download, FileText } from "lucide-react";
 import { c } from "../theme.js";
 import { errorText, getReport } from "../api.js";
 import { fieldBox, headerButton, monoText, panelBox, uiText } from "../styles.js";
 import { MaybeEstimated, SectionLabel, StatTile } from "../components/common/ui.jsx";
-import { approx, fmtCost as money, fmtGrams, fmtKwh, plural } from "../lib/format.js";
+import { approx, fmtCost as money, fmtGrams, fmtKwh } from "../lib/format.js";
 import { downloadBlob } from "../lib/download.js";
 import { thisMonth } from "../lib/energyPrice.js";
 import { PeriodButtons, periodLabel, PeriodPicker, tableHead } from "../lib/periods.jsx";
 import { pct, RateBar, rates } from "../stats/StatsCharts.jsx";
 import { Gaps, RankTable } from "../stats/StatsSection.jsx";
+import { reportPdf } from "./reportPdf.js";
+import {
+  ABOUT, coversText, dayLabel, filamentNote, hours, idleKwh, MONTHS_NOTE, orDash, placedGaps, POWER_NOTE, PRINTERS_NOTE,
+  reportGaps, today, topTitle,
+} from "./reportText.js";
 
 const MODES = [{ value: "month", label: "Month" }, { value: "year", label: "Year" }, { value: "range", label: "Dates" }];
 const MONTHS_BACK = 60; // months, and years, the pickers go back
 const YEARS_BACK = 10;
 const SHORT = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
-const hours = (h) => `${(h || 0).toLocaleString(undefined, { maximumFractionDigits: h >= 100 ? 0 : 1 })} h`;
-const orDash = (v, format) => (v == null ? "—" : format(v));
-const today = () => {
-  const d = new Date();
-  return `${thisMonth()}-${String(d.getDate()).padStart(2, "0")}`;
-};
 const lastDay = (month) => {
   const [y, m] = month.split("-").map(Number);
   return `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
 };
-// "2026-11-05" as "5 Nov 2026" (in this browser's way of writing dates)
-const dayLabel = (key) =>
-  new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8))).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-
 // The months, newest first, back MONTHS_BACK from this one; the years back YEARS_BACK from this one
 function choices(mode) {
   const now = new Date();
@@ -74,14 +69,6 @@ function downloadCsv(filename, period, report) {
   downloadBlob(filename, new Blob(["﻿" + rows.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" }));
 }
 
-// Filament figures: "≈" when some of them are the slicer's estimate, and what hovering says was left out
-const filamentNote = (r) =>
-  [
-    r.unweighed ? `${plural(r.unweighed, "print")} without a known weight` : null,
-    r.uncosted ? `${plural(r.uncosted, "print")} without a filament price` : null,
-    r.estimated ? `${plural(r.estimated, "print")} with the slicer's estimate, not measured` : null,
-  ].filter(Boolean).join("; ") || undefined;
-
 // The columns of the tables: [heading, width, (row) => [text, colour, hover]]
 const MAIN_COLS = [
   ["Prints", "54px", (r) => [r.prints || "", c.textPrimary, [r.running ? `${r.running} still printing` : null, r.unknown ? `outcome not known for ${r.unknown}` : null].filter(Boolean).join("; ") || undefined]],
@@ -103,8 +90,8 @@ const POWER_COLS = [
   ["Its cost", "84px", (r) => [money(r.printEnergyCost), r.printEnergyCost == null ? c.textFaint : c.textPrimary]],
   ["Prints measured", "100px", (r) => [r.printKwhCount || "", c.textMuted]],
   ["Idle and between prints", "150px", (r) => {
-    const idle = r.kwh != null && r.printKwh != null && !r.partial ? r.kwh - r.printKwh : null;
-    return [idle == null || idle < 0 ? "—" : fmtKwh(idle), c.textFaint, idle == null ? "Needs the whole printer's meter and the prints' own energy over the same days" : undefined];
+    const idle = idleKwh(r);
+    return [orDash(idle, fmtKwh), c.textFaint, idle == null ? "Needs the whole printer's meter and the prints' own energy over the same days" : undefined];
   }],
 ];
 
@@ -145,7 +132,7 @@ function Table({ testId, first, cols, rows, farm, farmName = "Whole farm", minWi
 // The Reports page: the farm over one month, one year or any dates, with what the Statistics, Farm cost and Power pages
 // each work out side by side (GET /reports, services/farm_reports.py): prints and how they ended, printing time and
 // utilization, filament and its cost, electricity and its cost, by printer and by month, and the most printed models
-// and projects. Download CSV saves the tables as shown.
+// and projects. Download CSV saves the tables as shown, and Download PDF the whole report as a printable document.
 export function ReportsSection() {
   const [mode, setMode] = useState("month");
   const [month, setMonth] = useState(thisMonth());
@@ -174,7 +161,6 @@ export function ReportsSection() {
   const months = choices("month"), years = choices("year");
   const f = report?.farm;
   const r = f ? rates(f) : null;
-  const t = report?.totals;
 
   return (
     <div data-testid="reports-section" style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 1200 }}>
@@ -200,6 +186,15 @@ export function ReportsSection() {
           >
             <Download size={13} /> Download CSV
           </button>
+          <button
+            type="button"
+            data-testid="reports-pdf"
+            disabled={!report}
+            onClick={() => downloadBlob(`farmhand - report - ${span.file}.pdf`, reportPdf(report, span, mode))}
+            style={{ ...headerButton(), opacity: report ? 1 : 0.45, cursor: report ? "pointer" : "default" }}
+          >
+            <FileText size={13} /> Download PDF
+          </button>
         </div>
       </div>
 
@@ -212,8 +207,7 @@ export function ReportsSection() {
           <div data-testid="reports-title" style={uiText(15, c.heading)}>
             {span.title}
             <span style={uiText(12, c.textFaint, { marginLeft: 10 })}>
-              {mode === "range" ? "" : `${dayLabel(report.start)} to ${dayLabel(report.end)}`}
-              {report.end >= today() ? (mode === "range" ? "so far" : ", so far") : ""}
+              {coversText(mode, report)}
             </span>
           </div>
 
@@ -229,26 +223,16 @@ export function ReportsSection() {
             <StatTile label="Electricity cost" value={money(f.energyCost)} hint="At each month's price per kWh (Power page)" />
             <StatTile label="Total cost" value={money(f.totalCost)} hint="Filament and electricity" />
           </div>
-          <Gaps
-            testId="reports-gaps"
-            items={[
-              f.unweighed ? `Filament weight isn't known for ${plural(f.unweighed, "print")}, so ${f.unweighed === 1 ? "it's" : "they're"} left out of the weight.` : null,
-              f.uncosted ? `${plural(f.uncosted, "print")} had no filament price in ${f.uncosted === 1 ? "its" : "their"} G-code or 3MF, so ${f.uncosted === 1 ? "it's" : "they're"} left out of the filament cost.` : null,
-              f.estimated ? `${plural(f.estimated, "print")}' filament is the slicer's estimate (≈), not measured.` : null,
-              f.unpriced ? "Some of this time has no price per kWh, so its electricity isn't costed: set one on the Power page." : null,
-              f.partial ? "A power meter's first reading falls in this time, so its electricity is only counted from then." : null,
-              t.noStart ? `${plural(t.noStart, "print")} in the histories ${t.noStart === 1 ? "has" : "have"} no start time, so ${t.noStart === 1 ? "it isn't" : "they aren't"} counted.` : null,
-            ]}
-          />
+          <Gaps testId="reports-gaps" items={reportGaps(report)} />
 
           <div>
-            <div style={uiText(13, c.textFaint, { marginBottom: 10 })}>By printer. Rates are out of the prints that ended with a known outcome.</div>
+            <div style={uiText(13, c.textFaint, { marginBottom: 10 })}>{PRINTERS_NOTE}</div>
             <Table testId="reports-printers" first="Printer" cols={MAIN_COLS} rows={report.printers.map((p) => ({ ...p, key: p.printerId }))} farm={f} minWidth={1080} />
           </div>
 
           {report.months.length > 1 && (
             <div>
-              <div style={uiText(13, c.textFaint, { marginBottom: 10 })}>By month, the whole farm. A month the dates only partly cover counts just those days.</div>
+              <div style={uiText(13, c.textFaint, { marginBottom: 10 })}>{MONTHS_NOTE}</div>
               <Table
                 testId="reports-months"
                 first="Month"
@@ -262,37 +246,21 @@ export function ReportsSection() {
           )}
 
           <div>
-            <div style={uiText(13, c.textFaint, { marginBottom: 10 })}>
-              Power. The whole printer is its power meter's rise, idle time included; a print's own energy is what the
-              printer measured while it printed, counted on the day it started.
-            </div>
+            <div style={uiText(13, c.textFaint, { marginBottom: 10 })}>{POWER_NOTE}</div>
             <Table testId="reports-power" first="Printer" cols={POWER_COLS} rows={report.printers.map((p) => ({ ...p, key: p.printerId }))} farm={f} minWidth={860} />
           </div>
 
           <div>
-            <div style={uiText(13, c.textFaint, { marginBottom: 10 })}>
-              Most printed models{report.models.count > report.models.top.length ? ` (the top ${report.models.top.length} of ${report.models.count})` : ""}
-            </div>
+            <div style={uiText(13, c.textFaint, { marginBottom: 10 })}>{topTitle("models", report.models)}</div>
             <RankTable testId="reports-models" first="Model" rows={report.models.top} none="No print matched a 3MF made from a model." />
           </div>
           <div>
-            <div style={uiText(13, c.textFaint, { marginBottom: 10 })}>
-              Most printed projects{report.projects.count > report.projects.top.length ? ` (the top ${report.projects.top.length} of ${report.projects.count})` : ""}
-            </div>
+            <div style={uiText(13, c.textFaint, { marginBottom: 10 })}>{topTitle("projects", report.projects)}</div>
             <RankTable testId="reports-projects" first="Project" rows={report.projects.top} none="No print matched a 3MF used in a project." />
-            <Gaps
-              testId="reports-placed-gaps"
-              items={[report.models.unmatched ? `${plural(report.models.unmatched, "print")} didn't match a 3MF on its printer by name, so ${report.models.unmatched === 1 ? "it isn't" : "they aren't"} in the most printed lists.` : null]}
-            />
+            <Gaps testId="reports-placed-gaps" items={placedGaps(report)} />
           </div>
 
-          <div style={uiText(12, c.textFaint, { lineHeight: 1.6 })}>
-            The same figures as the Statistics, Farm cost and Power pages, for the days chosen, in this browser's time zone.
-            A print counts on the day it started; its printing time is shared between the days it ran. Utilization is
-            printing time (pauses left out) as a share of each printer's time so far. Filament is weighed and costed from
-            the price and density in each print's G-code or 3MF. Electricity is priced at each month's price per kWh, as
-            set on the Power page. Retired printers aren't counted.
-          </div>
+          <div style={uiText(12, c.textFaint, { lineHeight: 1.6 })}>{ABOUT}</div>
         </>
       )}
     </div>
