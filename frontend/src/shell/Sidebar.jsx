@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, Bell, Camera, LineChart, LayoutDashboard, Puzzle, Radio, Twitch, Video, X, Youtube } from "lucide-react";
+import { Archive, Bell, Camera, LineChart, LayoutDashboard, Puzzle, Radio, Slice, Twitch, Video, X, Youtube } from "lucide-react";
 import { c, fixed, fs, ui } from "../theme.js";
 import { monoText, uiText } from "../styles.js";
 import { API_BASE } from "../api.js";
@@ -102,7 +102,7 @@ function Thanks() {
 }
 
 // The icon a plugin's manifest names for its menu entry ("video"...), from the few Farmhand knows; a puzzle piece otherwise
-const PLUGIN_ICONS = { youtube: Youtube, video: Video, camera: Camera, chart: LineChart, bell: Bell, dashboard: LayoutDashboard, twitch: Twitch };
+const PLUGIN_ICONS = { youtube: Youtube, video: Video, camera: Camera, chart: LineChart, bell: Bell, dashboard: LayoutDashboard, twitch: Twitch, slicer: Slice };
 
 // The streaming plugins, first in the plugins group in this order, each with its own icon: Stream control (built into
 // Farmhand, there while it's switched on), YouTube Stream (stream) and Twitch Stream (twitch). Other plugins follow by name.

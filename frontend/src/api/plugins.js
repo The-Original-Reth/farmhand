@@ -22,6 +22,8 @@ const normalizePlugin = (p) => ({
   needsToken: !!p.needs_token,
   page: p.page || null,
   settingsPage: p.manifest?.settings_page || null, // its settings, shown under its name on the Settings page
+  // files can be sent to it from Farmhand ("Send to <label>"): { label, path, kinds: ["stl", "obj", "3mf"] } | null
+  sendFiles: p.manifest?.send_files || null,
   health: {
     state: p.health?.state || "unknown",
     lastError: p.health?.last_error || null,
