@@ -13,7 +13,7 @@ import { Gaps, RankTable } from "../stats/StatsSection.jsx";
 import { reportPdf } from "./reportPdf.js";
 import {
   ABOUT, coversText, dayLabel, filamentNote, hours, MONTHS_NOTE, orDash, placedGaps, PRINTERS_NOTE,
-  reportGaps, today, topTitle,
+  reportGaps, today, topTitle, UTILIZATION_5000_HINT, UTILIZATION_HINT,
 } from "./reportText.js";
 
 const MODES = [{ value: "month", label: "Month" }, { value: "year", label: "Year" }, { value: "range", label: "Dates" }];
@@ -53,10 +53,12 @@ function downloadCsv(filename, period, report) {
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const cash = (v) => (v == null ? null : v.toFixed(2));
-  const head = ["Period", "Printer or month", "Prints", "Completed", "Failed", "Cancelled", "Printing (h)", "Utilization (%)",
+  const head = ["Period", "Printer or month", "Prints", "Completed", "Failed", "Cancelled", "Printing (h)", "Utilization 8,766 h (%)",
+    "Utilization 5,000 h (%)",
     "Filament (g)", "Filament cost ($)", "Electricity (kWh)", "Electricity cost ($)", "Total cost ($)", "Prints without a weight", "Prints without a filament price"];
   const line = (name, r) =>
     [period, name, r.prints, r.completed, r.failed, r.cancelled, r.printingHours, r.utilization == null ? null : r.utilization * 100,
+      r.utilization5000 == null ? null : r.utilization5000 * 100,
       r.grams, cash(r.filamentCost), r.kwh, cash(r.energyCost), cash(r.totalCost),
       r.unweighed || null, r.uncosted || null].map(cell).join(",");
   const rows = [
@@ -75,7 +77,8 @@ const MAIN_COLS = [
   ["Failed", "56px", (r) => [pct(rates(r).failed), rates(r).ended ? c.textPrimary : c.textFaint]],
   ["Outcomes", "minmax(60px, 0.6fr)", (r) => [<RateBar f={r} />]],
   ["Printing", "64px", (r) => [hours(r.printingHours), c.textMuted]],
-  ["Utilization", "70px", (r) => [pct(r.utilization), c.textMuted]],
+  ["Utilization (8,766 h)", "126px", (r) => [pct(r.utilization), c.textMuted, UTILIZATION_HINT]],
+  ["Utilization (5,000 h)", "126px", (r) => [pct(r.utilization5000), c.textMuted, UTILIZATION_5000_HINT]],
   ["Filament", "84px", (r) => [<MaybeEstimated estimated={r.estimated > 0}>{orDash(r.grams, fmtGrams)}</MaybeEstimated>, r.grams == null ? c.textFaint : c.textPrimary, filamentNote(r)]],
   ["Filament cost", "90px", (r) => [<MaybeEstimated estimated={r.estimated > 0 && r.filamentCost != null}>{money(r.filamentCost)}</MaybeEstimated>, r.filamentCost == null ? c.textFaint : c.textPrimary, filamentNote(r)]],
   ["Electricity", "92px", (r) => [orDash(r.kwh, fmtKwh), r.kwh == null ? c.textFaint : c.teal, r.partial ? "Counted from the power meter's first reading, part-way through" : undefined]],
@@ -204,7 +207,8 @@ export function ReportsSection() {
             <StatTile label="Completed" value={pct(r.completed)} hint={r.ended ? `${f.completed} of the ${r.ended} prints that ended with a known outcome` : "No prints ended in this time"} />
             <StatTile label="Failed" value={pct(r.failed)} hint={r.ended ? `${f.failed} of the ${r.ended} prints that ended with a known outcome` : undefined} />
             <StatTile label="Printing time" value={hours(f.printingHours)} hint="Time spent printing (pauses left out), every printer added up" />
-            <StatTile label="Utilization" value={pct(f.utilization)} hint="Printing time as a share of every active printer's time" />
+            <StatTile label="Utilization (8,766 h)" value={pct(f.utilization)} hint={UTILIZATION_HINT} />
+            <StatTile label="Utilization (5,000 h)" value={pct(f.utilization5000)} hint={UTILIZATION_5000_HINT} />
             <StatTile label={f.estimated ? "Filament (partly estimated)" : "Filament"} value={approx(orDash(f.grams, fmtGrams), f.estimated > 0)} hint={filamentNote(f)} />
             <StatTile label="Filament cost" value={approx(money(f.filamentCost), f.estimated > 0 && f.filamentCost != null)} hint={filamentNote(f)} />
             <StatTile label="Electricity" value={orDash(f.kwh, fmtKwh)} hint="The whole printers, idle included, from their power meters" />
@@ -215,7 +219,7 @@ export function ReportsSection() {
 
           <div>
             <div style={uiText(13, c.textFaint, { marginBottom: 10 })}>{PRINTERS_NOTE}</div>
-            <Table testId="reports-printers" first="Printer" cols={MAIN_COLS} rows={report.printers.map((p) => ({ ...p, key: p.printerId }))} farm={f} minWidth={1080} />
+            <Table testId="reports-printers" first="Printer" cols={MAIN_COLS} rows={report.printers.map((p) => ({ ...p, key: p.printerId }))} farm={f} minWidth={1270} />
           </div>
 
           {report.months.length > 1 && (
@@ -228,7 +232,7 @@ export function ReportsSection() {
                 rows={report.months.map((m) => ({ ...m, name: periodLabel(m.key, "month") }))}
                 farm={f}
                 farmName="All months"
-                minWidth={1080}
+                minWidth={1270}
               />
             </div>
           )}

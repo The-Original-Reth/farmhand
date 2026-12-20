@@ -27,6 +27,8 @@ from . import config_service, energy, farm_cost, farm_stats
 from .energy import zone
 
 MAX_DAYS = 3660  # about ten years: a report of more is refused
+WORK_YEAR_HOURS = 5000  # utilization_5000: a whole calendar year has 5,000 printing hours to aim for...
+WORK_DAY_HOURS = 13.69  # ...and any other stretch 13.69 hours a day (5,000 / 365.25), for the days gone by so far
 
 COUNTS = ("filament_prints", "unweighed", "uncosted", "estimated", "print_kwh_count")
 FLAGS = ("partial", "unpriced")
@@ -115,12 +117,28 @@ def _summed(rows) -> dict:
     return out
 
 
-def _finished(row: dict, figures: dict) -> dict:
+def work_hours(first: dt.date, last: dt.date, elapsed: float) -> float:
+    """
+    One printer's printing hours to aim for from `first` to `last` (dates, both counted), `elapsed` seconds of which
+    have gone by: 5,000 for a whole calendar year that's over, otherwise 13.69 for each day gone by.
+    """
+    whole_year = first == dt.date(first.year, 1, 1) and last == dt.date(first.year, 12, 31)
+    days = (last - first).days + 1
+    if whole_year and elapsed >= days * 86400 - 3600:  # (an hour's slack: the clocks changing)
+        return WORK_YEAR_HOURS
+    return elapsed / 86400 * WORK_DAY_HOURS
+
+
+def _finished(row: dict, figures: dict, work_hours: float) -> dict:
     """
     A row ready to send: the Statistics figures (outcomes, printing hours, utilization) with the prints they add up
     to, then the filament and electricity, rounded, and the total cost (filament + the whole printer's electricity).
+    `work_hours` is the printing hours the row's printers had to aim for (work_hours()): utilization is printing time as
+    a share of all their time (every hour, 8,766 a year), utilization_5000 as a share of work_hours. It isn't held at
+    100%: more is printing ahead of a 5,000-hour year.
     """
     out = {**figures, "prints": sum(figures[o] for o in farm_stats.OUTCOMES), **row}
+    out["utilization_5000"] = round(figures["printing_hours"] / work_hours, 4) if work_hours > 0 else None
     for k, places in ROUNDED.items():
         if out[k] is not None:
             out[k] = round(out[k], places)
@@ -139,7 +157,7 @@ def report(db: Session, *, start: str, end: str, tz: str | None = None, now: dt.
       printers: [a row per printer, in the Farm cost page's order], farm: the whole farm's row,
       months: [the whole farm's row per month, oldest first]; each row
         {completed, failed, cancelled, running, unknown, prints, printing_hours, utilization,
-         filament_prints, grams, filament_cost, unweighed, uncosted, estimated,
+         utilization_5000, filament_prints, grams, filament_cost, unweighed, uncosted, estimated,
          kwh, partial, print_kwh, print_kwh_count, energy_cost, print_energy_cost, unpriced, total_cost}
         with printer_id and name, or key ("2026-11"); null where there's nothing to show
       totals, models, projects: the Statistics page's totals for the days (filament length, weighed prints...) and its
@@ -179,13 +197,17 @@ def report(db: Session, *, start: str, end: str, tz: str | None = None, now: dt.
             if first_key <= day["key"] <= last_key:
                 _add_energy(rows[day["key"][:7]], day, prices[day["key"][:7]])
 
+    seconds = sum(w["elapsed"] for w in spans)  # one printer's time, so far
+    aim = work_hours(first, last, seconds)  # one printer's 5,000-hour-year share of it
+    n = len(ids)
     return {
         "start": first_key, "end": last_key, "from": utc_iso(spans[0]["start"]), "to": utc_iso(spans[-1]["end"]),
-        "elapsed_hours": round(sum(w["elapsed"] for w in spans) / 3600, 2),
-        "printers": [{"printer_id": p.id, "name": p.name, **_finished(_summed(by_month[p.id].values()), stats["printers"][p.id])}
+        "elapsed_hours": round(seconds / 3600, 2),
+        "printers": [{"printer_id": p.id, "name": p.name, **_finished(_summed(by_month[p.id].values()), stats["printers"][p.id], aim)}
                      for p in printers],
-        "farm": _finished(_summed([by_month[pid][k] for pid in ids for k in keys]), stats["farm"]),
-        "months": [{"key": k, **_finished(_summed([by_month[pid][k] for pid in ids]), stats["periods"][k])} for k in keys],
+        "farm": _finished(_summed([by_month[pid][k] for pid in ids for k in keys]), stats["farm"], aim * n),
+        "months": [{"key": k, **_finished(_summed([by_month[pid][k] for pid in ids]), stats["periods"][k],
+                                         w["elapsed"] / 86400 * WORK_DAY_HOURS * n)} for k, w in zip(keys, spans)],
         "totals": stats["totals"],
         "models": stats["models"],
         "projects": stats["projects"],
