@@ -58,11 +58,6 @@ def test_a_month_has_each_printers_prints_filament_and_electricity(farm):
     assert vt["filament_cost"] == pytest.approx((g10 + g2) * 0.02, abs=0.02)
     assert vt["kwh"] == pytest.approx(5.0) and vt["energy_cost"] == pytest.approx(1.0) and not vt["unpriced"]
     assert vt["total_cost"] == pytest.approx(vt["filament_cost"] + 1.0, abs=0.01)
-    # the same meter, split by whether a print was running: the two add up to it, each priced
-    assert 0 < vt["print_time_kwh"] < 5 and vt["print_time_kwh"] + vt["idle_kwh"] == pytest.approx(5.0, abs=0.002)
-    assert vt["print_time_cost"] + vt["idle_cost"] == pytest.approx(1.0, abs=0.02)
-    assert rows[idle]["print_time_kwh"] is None and rows[idle]["idle_kwh"] is None  # no meter, no prints: not known
-    assert r["farm"]["print_time_kwh"] == vt["print_time_kwh"] and r["farm"]["idle_kwh"] == vt["idle_kwh"]
     # the idle printer has nothing: dashes, not zeros
     assert rows[idle]["prints"] == 0 and rows[idle]["grams"] is None and rows[idle]["kwh"] is None and rows[idle]["total_cost"] is None
     # the whole farm, and the one month

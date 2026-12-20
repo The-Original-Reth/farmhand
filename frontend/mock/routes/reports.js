@@ -7,8 +7,8 @@ import { priceForMonth } from "../../src/lib/energyPrice.js";
 const MAX_DAYS = 3660;
 const COUNTS = ["filament_prints", "unweighed", "uncosted", "estimated", "print_kwh_count"];
 const FLAGS = ["partial", "unpriced"];
-const AMOUNTS = ["grams", "filament_cost", "kwh", "print_kwh", "energy_cost", "print_energy_cost", "print_time_kwh", "print_time_cost", "idle_kwh", "idle_cost"];
-const ROUNDED = { grams: 1, filament_cost: 2, kwh: 3, print_kwh: 3, energy_cost: 2, print_energy_cost: 2, print_time_kwh: 3, print_time_cost: 2, idle_kwh: 3, idle_cost: 2 };
+const AMOUNTS = ["grams", "filament_cost", "kwh", "print_kwh", "energy_cost", "print_energy_cost"];
+const ROUNDED = { grams: 1, filament_cost: 2, kwh: 3, print_kwh: 3, energy_cost: 2, print_energy_cost: 2 };
 const OUTCOMES = ["completed", "failed", "cancelled", "running", "unknown"];
 
 const add = (a, b) => (b == null ? a : (a ?? 0) + b); // null + nothing stays null: "—" rather than 0
@@ -33,7 +33,7 @@ const dayOf = (text) => {
 };
 
 export function reportsRoutes(ctx) {
-  const { farm, on, tally, figures, summed: summedStats, prices, energyBy, splitBy, filamentBy, dayOf: dayKey } = ctx;
+  const { farm, on, tally, figures, summed: summedStats, prices, energyBy, filamentBy, dayOf: dayKey } = ctx;
 
   on("GET", "/reports", (_p, _b, q) => {
     const first = dayOf(q.get("start")), last = dayOf(q.get("end"));
@@ -89,17 +89,6 @@ export function reportsRoutes(ctx) {
           r.print_kwh_count += day.print_count;
           if (price == null) r.unpriced = true;
           else r.print_energy_cost = add(r.print_energy_cost, day.prints * price);
-        }
-      }
-      // the meter split into print time energy and idle energy
-      for (const [key, day] of Object.entries(splitBy(p, dayKey)).filter(([k]) => inRange(k))) {
-        const r = rows[key.slice(0, 7)];
-        const price = priceForMonth(prices(), key.slice(0, 7));
-        for (const [kwh, cost, value] of [["print_time_kwh", "print_time_cost", day.printing], ["idle_kwh", "idle_cost", day.idle]]) {
-          if (value == null) continue;
-          r[kwh] = add(r[kwh], value);
-          if (price == null) r.unpriced = true;
-          else r[cost] = add(r[cost], value * price);
         }
       }
     }

@@ -12,8 +12,8 @@ import { pct, RateBar, rates } from "../stats/StatsCharts.jsx";
 import { Gaps, RankTable } from "../stats/StatsSection.jsx";
 import { reportPdf } from "./reportPdf.js";
 import {
-  ABOUT, coversText, dayLabel, filamentNote, hours, MONTHS_NOTE, NO_IDLE_NOTE, orDash, PARTIAL_NOTE, placedGaps, POWER_NOTE,
-  PRINTERS_NOTE, reportGaps, today, topTitle,
+  ABOUT, coversText, dayLabel, filamentNote, hours, MONTHS_NOTE, orDash, placedGaps, PRINTERS_NOTE,
+  reportGaps, today, topTitle,
 } from "./reportText.js";
 
 const MODES = [{ value: "month", label: "Month" }, { value: "year", label: "Year" }, { value: "range", label: "Dates" }];
@@ -54,13 +54,10 @@ function downloadCsv(filename, period, report) {
   };
   const cash = (v) => (v == null ? null : v.toFixed(2));
   const head = ["Period", "Printer or month", "Prints", "Completed", "Failed", "Cancelled", "Printing (h)", "Utilization (%)",
-    "Filament (g)", "Filament cost ($)", "Electricity (kWh)", "Electricity cost ($)", "Print time energy (kWh)",
-    "Print time energy cost ($)", "Idle energy (kWh)", "Idle energy cost ($)", "Total cost ($)", "Prints without a weight",
-    "Prints without a filament price"];
+    "Filament (g)", "Filament cost ($)", "Electricity (kWh)", "Electricity cost ($)", "Total cost ($)", "Prints without a weight", "Prints without a filament price"];
   const line = (name, r) =>
     [period, name, r.prints, r.completed, r.failed, r.cancelled, r.printingHours, r.utilization == null ? null : r.utilization * 100,
-      r.grams, cash(r.filamentCost), r.kwh, cash(r.energyCost), r.printTimeKwh, cash(r.printTimeCost), r.idleKwh,
-      cash(r.idleCost), cash(r.totalCost),
+      r.grams, cash(r.filamentCost), r.kwh, cash(r.energyCost), cash(r.totalCost),
       r.unweighed || null, r.uncosted || null].map(cell).join(",");
   const rows = [
     head.map(cell).join(","),
@@ -81,18 +78,9 @@ const MAIN_COLS = [
   ["Utilization", "70px", (r) => [pct(r.utilization), c.textMuted]],
   ["Filament", "84px", (r) => [<MaybeEstimated estimated={r.estimated > 0}>{orDash(r.grams, fmtGrams)}</MaybeEstimated>, r.grams == null ? c.textFaint : c.textPrimary, filamentNote(r)]],
   ["Filament cost", "90px", (r) => [<MaybeEstimated estimated={r.estimated > 0 && r.filamentCost != null}>{money(r.filamentCost)}</MaybeEstimated>, r.filamentCost == null ? c.textFaint : c.textPrimary, filamentNote(r)]],
-  ["Electricity", "92px", (r) => [orDash(r.kwh, fmtKwh), r.kwh == null ? c.textFaint : c.teal, r.partial ? PARTIAL_NOTE : undefined]],
+  ["Electricity", "92px", (r) => [orDash(r.kwh, fmtKwh), r.kwh == null ? c.textFaint : c.teal, r.partial ? "Counted from the power meter's first reading, part-way through" : undefined]],
   ["Electricity cost", "92px", (r) => [money(r.energyCost), r.energyCost == null ? c.textFaint : c.teal, r.unpriced ? "No price per kWh is set for some of it (Power page)" : undefined]],
   ["Total cost", "84px", (r) => [<MaybeEstimated estimated={r.estimated > 0 && r.filamentCost != null}>{money(r.totalCost)}</MaybeEstimated>, r.totalCost == null ? c.textFaint : c.heading]],
-];
-const POWER_COLS = [
-  ["Print time energy", "120px", (r) => [orDash(r.printTimeKwh, fmtKwh), r.printTimeKwh == null ? c.textFaint : c.textPrimary]],
-  ["Its cost", "84px", (r) => [money(r.printTimeCost), r.printTimeCost == null ? c.textFaint : c.textPrimary]],
-  ["Idle energy", "110px", (r) => [orDash(r.idleKwh, fmtKwh), r.idleKwh == null ? c.textFaint : c.textPrimary, r.idleKwh == null && r.printTimeKwh != null ? NO_IDLE_NOTE : r.partial ? PARTIAL_NOTE : undefined]],
-  ["Its cost", "84px", (r) => [money(r.idleCost), r.idleCost == null ? c.textFaint : c.textPrimary]],
-  ["Total", "110px", (r) => [orDash(r.kwh, fmtKwh), r.kwh == null ? c.textFaint : c.teal, r.partial ? PARTIAL_NOTE : undefined]],
-  ["Its cost", "84px", (r) => [money(r.energyCost), r.energyCost == null ? c.textFaint : c.teal]],
-  ["Prints", "64px", (r) => [r.prints || "", c.textMuted]],
 ];
 
 // A table: the first column `first` (each row's name), then `cols`, its rows and the Whole farm row last
@@ -244,11 +232,6 @@ export function ReportsSection() {
               />
             </div>
           )}
-
-          <div>
-            <div style={uiText(13, c.textFaint, { marginBottom: 10 })}>{POWER_NOTE}</div>
-            <Table testId="reports-power" first="Printer" cols={POWER_COLS} rows={report.printers.map((p) => ({ ...p, key: p.printerId }))} farm={f} minWidth={860} />
-          </div>
 
           <div>
             <div style={uiText(13, c.textFaint, { marginBottom: 10 })}>{topTitle("models", report.models)}</div>
