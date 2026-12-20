@@ -107,42 +107,6 @@ export function costsRoutes(ctx) {
     });
     return Object.values(rows).sort((a, b) => (a.key < b.key ? 1 : -1));
   };
-  // A printer's electricity split into printing and not printing, by day (keyOf), as the real server does
-  // (energy.split_by_day): each meter rise shared by how much of the time since the reading before a print ran; before
-  // the first reading only the prints' own energy (as printing; idle not known). { key: { printing, idle } }
-  const splitBy = (p, keyOf) => {
-    const days = {};
-    const day = (t) => (days[keyOf(t)] ??= { printing: null, idle: null });
-    const readings = farm.meterReadings[p.id] || [];
-    const firstAt = readings.length ? readings[0][0] : null, lastAt = readings.length ? readings.at(-1)[0] : null;
-    const jobs = farm.jobs[p.id] || [];
-    const spans = jobs
-      .map((j) => [j.start, j.status === "in_progress" && lastAt != null ? Math.max(j.start, lastAt) : j.start + (j.totalS || 0)])
-      .filter(([a, b]) => b > a)
-      .sort((x, y) => x[0] - y[0]);
-    for (const j of jobs) {
-      if (j.kwh != null && (firstAt == null || j.start < firstAt)) {
-        const d = day(j.start);
-        d.printing = (d.printing ?? 0) + j.kwh;
-      }
-    }
-    if (firstAt != null) {
-      const d = day(firstAt);
-      d.printing ??= 0;
-      d.idle ??= 0;
-    }
-    readings.forEach(([t, k], i) => {
-      if (!i) return;
-      const [t0, before] = readings[i - 1];
-      const rise = k >= before ? k - before : k;
-      const printingS = spans.reduce((s, [a, b]) => s + Math.max(0, Math.min(b, t) - Math.max(a, t0)), 0);
-      const share = t > t0 ? Math.min(1, printingS / (t - t0)) : 0;
-      const d = day(t);
-      d.printing = (d.printing ?? 0) + rise * share;
-      d.idle = (d.idle ?? 0) + rise * (1 - share);
-    });
-    return days;
-  };
   const jobOut = (p) => (raw, i) => {
     const est = estimate(p, raw);
     const j = est ? { ...raw, filamentMm: Math.round(est.mm * 100) / 100 } : raw;
@@ -225,5 +189,5 @@ export function costsRoutes(ctx) {
       months: energyBy(p, monthOf),
     };
   });
-  return { stemOf, keyOf, baseOf, firstNumber, priced, filamentCost, kwhPrice, prices, monthOf, dayOf, energyBy, splitBy, filamentBy, jobOut, FARM_COST_DEFAULT, farmCostLocation };
+  return { stemOf, keyOf, baseOf, firstNumber, priced, filamentCost, kwhPrice, prices, monthOf, dayOf, energyBy, filamentBy, jobOut, FARM_COST_DEFAULT, farmCostLocation };
 }

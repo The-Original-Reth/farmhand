@@ -1,6 +1,6 @@
 // The Reports page's Download PDF: the report on screen as a printable document, made in the browser (lib/pdf.js), on
 // A4 landscape so the wide tables fit. The same figures and words as the page (reportText.js): the title and period,
-// the totals, what isn't known, by printer, by month (when there's more than one), power, and the most printed models
+// the totals, what isn't known, by printer, by month (when there's more than one), and the most printed models
 // and projects. Long tables carry on over pages with their headings repeated. Its colours are the `fixed` PDF ones
 // (palettes.js): a white page whatever the scheme on screen.
 import { fixed } from "../theme.js";
@@ -9,8 +9,7 @@ import { approx, fmtCost as money, fmtGrams, fmtKwh } from "../lib/format.js";
 import { periodLabel } from "../lib/periods.jsx";
 import { pct, rates } from "../stats/StatsCharts.jsx";
 import {
-  ABOUT, coversText, hours, MONTHS_NOTE, NO_IDLE_NOTE, orDash, PARTIAL_NOTE, placedGaps, POWER_NOTE, PRINTERS_NOTE, reportGaps,
-  topTitle,
+  ABOUT, coversText, hours, MONTHS_NOTE, orDash, placedGaps, PRINTERS_NOTE, reportGaps, topTitle,
 } from "./reportText.js";
 
 const W = 842, H = 595; // A4 landscape, in points
@@ -36,15 +35,6 @@ const MAIN_COLS = [
   ["Electricity", 74, (r) => orDash(r.kwh, fmtKwh), true],
   ["Electricity cost", 72, (r) => money(r.energyCost), true],
   ["Total cost", 62, (r) => est(r, money(r.totalCost), r.filamentCost != null), true],
-];
-const POWER_COLS = [
-  ["Print time energy", 100, (r) => orDash(r.printTimeKwh, fmtKwh), true],
-  ["Its cost", 60, (r) => money(r.printTimeCost), true],
-  ["Idle energy", 100, (r) => (r.idleKwh == null && r.printTimeKwh != null ? "— **" : orDash(r.idleKwh, fmtKwh) + (r.partial ? " *" : "")), true],
-  ["Its cost", 60, (r) => money(r.idleCost), true],
-  ["Total", 90, (r) => orDash(r.kwh, fmtKwh) + (r.partial ? " *" : ""), true],
-  ["Its cost", 60, (r) => money(r.energyCost), true],
-  ["Prints", 50, (r) => count(r.prints), true],
 ];
 const RANK_COLS = [
   ["Prints", 46, (r) => count(r.prints), true],
@@ -160,7 +150,7 @@ export function reportPdf(report, span, mode) {
   y += 96;
   for (const gap of reportGaps(report)) paragraph(gap, { gap: 0 });
 
-  // ---- by printer, by month, power
+  // ---- by printer, by month
   heading("By printer");
   paragraph(PRINTERS_NOTE.replace(/^By printer\. /, ""));
   table("Printer", MAIN_COLS, report.printers, { ...f, name: "Whole farm" }, "No printers yet.");
@@ -170,14 +160,6 @@ export function reportPdf(report, span, mode) {
     paragraph(MONTHS_NOTE.replace(/^By month, the whole farm\. /, "The whole farm. "));
     table("Month", MAIN_COLS, report.months.map((m) => ({ ...m, name: periodLabel(m.key, "month") })), { ...f, name: "All months" });
   }
-
-  heading("Power");
-  const marks = [
-    report.printers.some((p) => p.partial) ? `* ${PARTIAL_NOTE}.` : null,
-    report.printers.some((p) => p.idleKwh == null && p.printTimeKwh != null) ? `** ${NO_IDLE_NOTE}.` : null,
-  ].filter(Boolean);
-  paragraph([POWER_NOTE.replace(/^Power\. /, ""), ...marks].join(" "));
-  table("Printer", POWER_COLS, report.printers, { ...f, name: "Whole farm" }, "No printers yet.");
 
   // ---- the most printed models and projects
   heading(topTitle("models", report.models));

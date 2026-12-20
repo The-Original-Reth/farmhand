@@ -981,18 +981,11 @@ way its own page works it out, for just those days.
   cost, electricity and its cost, and total cost, with the whole farm last.
 - **By month** (for a year, or dates across more than one month): the same for the whole farm, month by month; a month
   the dates only partly cover counts just those days.
-- **Power**: each printer's **Print time energy** (what its power meter rose by while a print was running), **Idle
-  energy** (what it rose by while none was) and their **Total** (the whole printer, as the Electricity tile), each with
-  its cost at that month's price per kWh, and its number of prints. The meter is read every few minutes; a rise between
-  two readings is shared between print time and idle by how much of that time a print ran, so the two always add up
-  to the total. Before a meter's first reading, print time energy is the printer's own measure of each print, and idle
-  energy isn't known ("—"). A printer with no power meter (a Prusa printer, or a Klipper one without an energy
-  `[sensor]`) shows "—" for both. The CSV has the same columns.
 - **Most printed models** and **projects** (the top 10), as on Statistics.
 - **Download CSV** saves the printer and month tables as a spreadsheet, named for the period
   (`farmhand - report - nov 2026.csv`, `... - year 2026.csv`, `... - 2026-10-15 to 2026-11-20.csv`).
 - **Download PDF** saves the whole report as a document to print or send on: the period, the totals, what isn't
-  known, by printer, by month, power, and the most printed models and projects, on A4 landscape pages numbered "Page
+  known, by printer, by month, and the most printed models and projects, on A4 landscape pages numbered "Page
   1 of 3". It's made in the browser, like the CSV, and named the same way (`farmhand - report - nov 2026.pdf`). A
   long printer list carries on over pages with its column headings repeated; a name too long for its column is cut
   short with "…" (the CSV has it whole). Its fonts are the ones every PDF reader has built in, so an estimated figure

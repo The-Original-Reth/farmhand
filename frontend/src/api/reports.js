@@ -5,9 +5,7 @@ import { request, timeZone } from "./client.js";
 // Each row (a printer's, a month's, the whole farm's): { completed, failed, cancelled, running, unknown, prints,
 // printingHours, utilization (0-1, null with no time), filamentPrints, grams, filamentCost, unweighed, uncosted,
 // estimated, kwh (the whole printer, from its meter), partial (the meter's first reading is in it), printKwh, printKwhCount,
-// energyCost, printEnergyCost, unpriced (a month with no price per kWh), totalCost, printTimeKwh / printTimeCost (the
-// meter's rise while a print ran; before its first reading, the prints' own energy), idleKwh / idleCost (its rise while
-// none ran: null without meter readings) }; null where there's nothing to show.
+// energyCost, printEnergyCost, unpriced (a month with no price per kWh), totalCost }; null where there's nothing to show.
 const row = (r) => ({
   completed: r.completed || 0, failed: r.failed || 0, cancelled: r.cancelled || 0, running: r.running || 0, unknown: r.unknown || 0,
   prints: r.prints || 0, printingHours: r.printing_hours || 0, utilization: r.utilization ?? null,
@@ -16,7 +14,6 @@ const row = (r) => ({
   kwh: r.kwh ?? null, partial: !!r.partial, printKwh: r.print_kwh ?? null, printKwhCount: r.print_kwh_count || 0,
   energyCost: r.energy_cost ?? null, printEnergyCost: r.print_energy_cost ?? null, unpriced: !!r.unpriced,
   totalCost: r.total_cost ?? null,
-  printTimeKwh: r.print_time_kwh ?? null, printTimeCost: r.print_time_cost ?? null, idleKwh: r.idle_kwh ?? null, idleCost: r.idle_cost ?? null,
 });
 const ranked = (r) => ({
   id: r.id, name: r.name, prints: r.prints, completed: r.completed || 0, failed: r.failed || 0, cancelled: r.cancelled || 0,
