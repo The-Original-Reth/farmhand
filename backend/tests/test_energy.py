@@ -70,3 +70,64 @@ def test_the_totals_are_kept_until_a_reading_or_print_changes_them(db_session, m
     assert energy.by_month(db_session, p.id, "UTC")[0]["whole"] == 3.0
     _job(db_session, p, "a", dt.datetime(2026, 10, 3, tzinfo=UTC), 0.4)
     assert energy.by_month(db_session, p.id, "UTC")[0]["prints"] == 0.4
+
+
+# ---- the meter split into printing and idle (split_by_day, for the Reports page)
+
+def _print(db, printer, job_id, start, end, kwh=None, status="completed"):
+    db.add(PrintJob(printer_id=printer.id, job_id=job_id, filename=f"{job_id}.gcode", status=status, start_time=start,
+                    end_time=end, energy_kwh=kwh))
+    db.commit()
+
+
+def _approx(days):
+    return {k: {f: (None if v is None else round(v, 6)) for f, v in d.items()} for k, d in days.items()}
+
+
+def test_the_meters_rise_is_shared_by_how_long_a_print_ran_between_readings(db_session):
+    p = _printer(db_session)
+    _reading(db_session, p, dt.datetime(2026, 10, 3, 10, tzinfo=UTC), 100.0)
+    _reading(db_session, p, dt.datetime(2026, 10, 3, 11, tzinfo=UTC), 101.0)  # printing half of this hour
+    _reading(db_session, p, dt.datetime(2026, 10, 3, 12, tzinfo=UTC), 103.0)  # and half of this one
+    _reading(db_session, p, dt.datetime(2026, 10, 4, 12, tzinfo=UTC), 104.0)  # not printing at all
+    _print(db_session, p, "a", dt.datetime(2026, 10, 3, 10, 30, tzinfo=UTC), dt.datetime(2026, 10, 3, 11, 30, tzinfo=UTC), kwh=1.4)
+    assert _approx(energy.split_by_day(db_session, p.id, "UTC")) == {
+        "2026-10-03": {"printing": 1.5, "idle": 1.5},  # adds up to the meter's rise that day (by_day's whole)
+        "2026-10-04": {"printing": 0.0, "idle": 1.0},
+    }
+
+
+def test_before_the_meters_first_reading_only_the_prints_own_energy_is_known(db_session):
+    p = _printer(db_session)
+    _print(db_session, p, "early", dt.datetime(2026, 10, 1, 9, tzinfo=UTC), dt.datetime(2026, 10, 1, 11, tzinfo=UTC), kwh=0.8)
+    _print(db_session, p, "unmeasured", dt.datetime(2026, 10, 1, 12, tzinfo=UTC), dt.datetime(2026, 10, 1, 13, tzinfo=UTC))
+    assert energy.split_by_day(db_session, p.id, "UTC") == {"2026-10-01": {"printing": 0.8, "idle": None}}  # no meter: idle not known
+    _reading(db_session, p, dt.datetime(2026, 10, 2, tzinfo=UTC), 50.0)
+    _reading(db_session, p, dt.datetime(2026, 10, 3, tzinfo=UTC), 51.0)
+    _print(db_session, p, "later", dt.datetime(2026, 10, 2, 6, tzinfo=UTC), dt.datetime(2026, 10, 2, 12, tzinfo=UTC), kwh=0.9)
+    assert _approx(energy.split_by_day(db_session, p.id, "UTC")) == {
+        "2026-10-01": {"printing": 0.8, "idle": None},
+        "2026-10-02": {"printing": 0.0, "idle": 0.0},  # the meter counts from here: its first reading
+        "2026-10-03": {"printing": 0.25, "idle": 0.75},  # the meter's share, not the print's own 0.9
+    }
+
+
+def test_a_running_print_counts_as_printing_up_to_the_latest_reading(db_session):
+    p = _printer(db_session)
+    _reading(db_session, p, dt.datetime(2026, 10, 3, 10, tzinfo=UTC), 10.0)
+    _reading(db_session, p, dt.datetime(2026, 10, 3, 12, tzinfo=UTC), 12.0)
+    _print(db_session, p, "now", dt.datetime(2026, 10, 3, 11, tzinfo=UTC), None, status="in_progress")
+    assert _approx(energy.split_by_day(db_session, p.id, "UTC"))["2026-10-03"] == {"printing": 1.0, "idle": 1.0}
+
+
+def test_the_split_is_worked_out_again_when_a_print_ends(db_session):
+    p = _printer(db_session)
+    _reading(db_session, p, dt.datetime(2026, 10, 3, 10, tzinfo=UTC), 10.0)
+    _reading(db_session, p, dt.datetime(2026, 10, 3, 14, tzinfo=UTC), 14.0)
+    _print(db_session, p, "a", dt.datetime(2026, 10, 3, 10, tzinfo=UTC), None, status="in_progress")
+    assert _approx(energy.split_by_day(db_session, p.id, "UTC"))["2026-10-03"] == {"printing": 4.0, "idle": 0.0}
+    from app.models import PrintJob as Job
+    job = db_session.query(Job).filter_by(job_id="a").one()
+    job.status, job.end_time = "completed", dt.datetime(2026, 10, 3, 11, tzinfo=UTC)
+    db_session.commit()
+    assert _approx(energy.split_by_day(db_session, p.id, "UTC"))["2026-10-03"] == {"printing": 1.0, "idle": 3.0}

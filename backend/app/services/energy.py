@@ -6,6 +6,8 @@ instead of every meter reading ever taken (one every few minutes, for years).
 Prints: each print's energy, in the month it started. Whole printer: the meter's rise between one reading and the
 next, counted in the month of the later reading (a meter that went backwards was reset, so its new value is what it
 used since). The month holding the first reading only covers part of it, and is marked partial.
+
+The Reports page also splits the meter's rise into the time spent printing and the time not (split_by_day).
 """
 from __future__ import annotations
 
@@ -41,7 +43,12 @@ def _made_from(db: Session, printer_id: int) -> tuple:
         select(func.count(), func.sum(PrintJob.energy_kwh), func.max(PrintJob.start_time))
         .where(PrintJob.printer_id == printer_id, PrintJob.energy_kwh.isnot(None))
     ).one()
-    return tuple(readings) + tuple(jobs)
+    # every print's time, energy or not, for split_by_day (a running print's end arrives when it ends)
+    times = db.execute(
+        select(func.count(), func.max(PrintJob.start_time), func.max(PrintJob.end_time), func.sum(PrintJob.total_duration))
+        .where(PrintJob.printer_id == printer_id)
+    ).one()
+    return tuple(readings) + tuple(jobs) + tuple(times)
 
 
 def by_month(db: Session, printer_id: int, tz_name: str | None) -> list[dict]:
@@ -97,6 +104,102 @@ def _by_period(db: Session, printer_id: int, tz_name: str | None, fmt: str) -> l
     with _cache_lock:
         _cache[key] = (made_from, out)
     return out
+
+
+def _print_windows(db: Session, printer_id: int, until: dt.datetime | None) -> list[tuple[dt.datetime, dt.datetime]]:
+    """
+    When the printer was printing: each print from its start to its end, oldest first, overlapping ones joined. A print
+    with no end yet is still running (until `until`, the latest meter reading); one that ended without an end time
+    lasted its total duration.
+    """
+    spans = []
+    for start, end, total, status in db.execute(
+        select(PrintJob.start_time, PrintJob.end_time, PrintJob.total_duration, PrintJob.status)
+        .where(PrintJob.printer_id == printer_id, PrintJob.start_time.isnot(None))
+    ):
+        start = as_utc(start)
+        if end is not None:
+            end = as_utc(end)
+        elif status == "in_progress" and until is not None:
+            end = max(start, until)
+        else:
+            end = start + dt.timedelta(seconds=total or 0)
+        if end > start:
+            spans.append((start, end))
+    spans.sort()
+    joined: list[list[dt.datetime]] = []
+    for start, end in spans:
+        if joined and start <= joined[-1][1]:
+            joined[-1][1] = max(joined[-1][1], end)
+        else:
+            joined.append([start, end])
+    return [(a, b) for a, b in joined]
+
+
+def split_by_day(db: Session, printer_id: int, tz_name: str | None) -> dict[str, dict]:
+    """
+    The printer's electricity split into printing and not printing, by day in the viewer's time zone:
+    {"2026-10-05": {printing, idle}}. Both come from the power meter: each rise between one reading and the next (as
+    by_day counts it, on the day of the later reading) is shared between printing and idle by how much of the time
+    between the two readings a print was running, so printing + idle is the meter's rise. Before the meter's first
+    reading (or with no meter), only the printer's own energy for each print is known: it's counted as printing on
+    the day the print started, and idle stays None.
+    """
+    tz = zone(tz_name)
+    key = (printer_id, str(tz), "split")
+    made_from = _made_from(db, printer_id)
+    with _cache_lock:
+        cached = _cache.get(key)
+    if cached and cached[0] == made_from:
+        return cached[1]
+
+    readings = db.execute(
+        select(PrinterEnergyReading.taken_at, PrinterEnergyReading.energy_kwh)
+        .where(PrinterEnergyReading.printer_id == printer_id)
+        .order_by(PrinterEnergyReading.taken_at)
+    ).all()
+    readings = [(as_utc(at), kwh) for at, kwh in readings]
+    first_at = readings[0][0] if readings else None
+    windows = _print_windows(db, printer_id, readings[-1][0] if readings else None)
+
+    days: dict[str, dict] = {}
+
+    def day(at: dt.datetime) -> dict:
+        k = at.astimezone(tz).strftime("%Y-%m-%d")
+        return days.setdefault(k, {"printing": None, "idle": None})
+
+    # the printer's own energy for the prints before the meter's first reading
+    for at, kwh in db.execute(
+        select(PrintJob.start_time, PrintJob.energy_kwh)
+        .where(PrintJob.printer_id == printer_id, PrintJob.energy_kwh.isnot(None), PrintJob.start_time.isnot(None))
+    ):
+        at = as_utc(at)
+        if first_at is None or at < first_at:
+            d = day(at)
+            d["printing"] = (d["printing"] or 0.0) + kwh
+
+    if readings:
+        d = day(first_at)  # the meter is counted from its first reading: that day's figures are known, if 0
+        d["printing"], d["idle"] = d["printing"] or 0.0, d["idle"] or 0.0
+    i = 0  # the first print window that may still overlap the readings to come
+    for (before_at, before), (at, now) in zip(readings, readings[1:]):
+        rise = now - before if now >= before else now
+        seconds = (at - before_at).total_seconds()
+        while i < len(windows) and windows[i][1] <= before_at:
+            i += 1
+        printing_s = 0.0
+        j = i
+        while j < len(windows) and windows[j][0] < at:
+            printing_s += max(0.0, (min(windows[j][1], at) - max(windows[j][0], before_at)).total_seconds())
+            j += 1
+        share = min(1.0, printing_s / seconds) if seconds > 0 else 0.0
+        d = day(at)
+        d["printing"] = (d["printing"] or 0.0) + rise * share
+        d["idle"] = (d["idle"] or 0.0) + rise * (1 - share)
+
+    with _cache_lock:
+        _cache[key] = (made_from, days)
+    return days
 
 
 def printer_energy(db: Session, printer: Printer, tz_name: str | None) -> dict:
