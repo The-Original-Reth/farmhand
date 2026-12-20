@@ -9,6 +9,8 @@ out afresh here: each figure comes from the service behind its own page, added u
 - Filament and its cost (services/farm_cost.py): each printer's prints that used filament, by the day they started.
 - Electricity (services/energy.py): each printer's meter rise by day (the whole printer, idle included) and its prints'
   own energy, each priced at its month's price per kWh (config_store.energy_price_for, as the Power page prices it).
+  The meter's rise is also split into print time energy (while a print was running) and idle energy (while none was):
+  energy.split_by_day.
 
 A report is split by printer, and by month (a month the days chosen only partly cover counts just those days), so a
 year shows how it went month by month. Retired printers are left out, as on the Statistics and Farm cost pages.
@@ -30,8 +32,10 @@ MAX_DAYS = 3660  # about ten years: a report of more is refused
 
 COUNTS = ("filament_prints", "unweighed", "uncosted", "estimated", "print_kwh_count")
 FLAGS = ("partial", "unpriced")
-AMOUNTS = ("grams", "filament_cost", "kwh", "print_kwh", "energy_cost", "print_energy_cost")
-ROUNDED = {"grams": 1, "filament_cost": 2, "kwh": 3, "print_kwh": 3, "energy_cost": 2, "print_energy_cost": 2}
+AMOUNTS = ("grams", "filament_cost", "kwh", "print_kwh", "energy_cost", "print_energy_cost",
+           "print_time_kwh", "print_time_cost", "idle_kwh", "idle_cost")
+ROUNDED = {"grams": 1, "filament_cost": 2, "kwh": 3, "print_kwh": 3, "energy_cost": 2, "print_energy_cost": 2,
+           "print_time_kwh": 3, "print_time_cost": 2, "idle_kwh": 3, "idle_cost": 2}
 
 
 def parse_day(raw: str, what: str) -> dt.date:
@@ -103,6 +107,18 @@ def _add_energy(row: dict, day: dict, price: float | None) -> None:
             row["print_energy_cost"] = _add(row["print_energy_cost"], day["prints"] * price)
 
 
+def _add_split(row: dict, day: dict, price: float | None) -> None:
+    """One day's electricity split into printing and idle (an energy.split_by_day day) added to a row, priced."""
+    for kwh, cost, value in (("print_time_kwh", "print_time_cost", day["printing"]), ("idle_kwh", "idle_cost", day["idle"])):
+        if value is None:
+            continue
+        row[kwh] = _add(row[kwh], value)
+        if price is None:
+            row["unpriced"] = True
+        else:
+            row[cost] = _add(row[cost], value * price)
+
+
 def _summed(rows) -> dict:
     out = _blank()
     for r in rows:
@@ -140,7 +156,11 @@ def report(db: Session, *, start: str, end: str, tz: str | None = None, now: dt.
       months: [the whole farm's row per month, oldest first]; each row
         {completed, failed, cancelled, running, unknown, prints, printing_hours, utilization,
          filament_prints, grams, filament_cost, unweighed, uncosted, estimated,
-         kwh, partial, print_kwh, print_kwh_count, energy_cost, print_energy_cost, unpriced, total_cost}
+         kwh, partial, print_kwh, print_kwh_count, energy_cost, print_energy_cost, unpriced, total_cost,
+         print_time_kwh, print_time_cost, idle_kwh, idle_cost}
+        (kwh is the whole printer's meter; print_time_kwh + idle_kwh is the same meter split by whether a print was
+        running, print_time_kwh also counting the printer's own energy for prints before the meter's first reading;
+        print_kwh is that own energy for every print)
         with printer_id and name, or key ("2026-11"); null where there's nothing to show
       totals, models, projects: the Statistics page's totals for the days (filament length, weighed prints...) and its
         most printed models and projects.
@@ -178,6 +198,9 @@ def report(db: Session, *, start: str, end: str, tz: str | None = None, now: dt.
         for day in energy.by_day(db, pid, tz):
             if first_key <= day["key"] <= last_key:
                 _add_energy(rows[day["key"][:7]], day, prices[day["key"][:7]])
+        for key, day in energy.split_by_day(db, pid, tz).items():
+            if first_key <= key <= last_key:
+                _add_split(rows[key[:7]], day, prices[key[:7]])
 
     return {
         "start": first_key, "end": last_key, "from": utc_iso(spans[0]["start"]), "to": utc_iso(spans[-1]["end"]),

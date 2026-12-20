@@ -9,7 +9,8 @@ import { approx, fmtCost as money, fmtGrams, fmtKwh } from "../lib/format.js";
 import { periodLabel } from "../lib/periods.jsx";
 import { pct, rates } from "../stats/StatsCharts.jsx";
 import {
-  ABOUT, coversText, hours, idleKwh, MONTHS_NOTE, orDash, placedGaps, POWER_NOTE, PRINTERS_NOTE, reportGaps, topTitle,
+  ABOUT, coversText, hours, MONTHS_NOTE, NO_IDLE_NOTE, orDash, PARTIAL_NOTE, placedGaps, POWER_NOTE, PRINTERS_NOTE, reportGaps,
+  topTitle,
 } from "./reportText.js";
 
 const W = 842, H = 595; // A4 landscape, in points
@@ -37,12 +38,13 @@ const MAIN_COLS = [
   ["Total cost", 62, (r) => est(r, money(r.totalCost), r.filamentCost != null), true],
 ];
 const POWER_COLS = [
-  ["Whole printer", 90, (r) => orDash(r.kwh, fmtKwh) + (r.partial ? " *" : ""), true],
-  ["Its cost", 70, (r) => money(r.energyCost), true],
-  ["Prints' own energy", 100, (r) => orDash(r.printKwh, fmtKwh), true],
-  ["Its cost", 70, (r) => money(r.printEnergyCost), true],
-  ["Prints measured", 84, (r) => count(r.printKwhCount), true],
-  ["Idle and between prints", 120, (r) => orDash(idleKwh(r), fmtKwh), true],
+  ["Print time energy", 100, (r) => orDash(r.printTimeKwh, fmtKwh), true],
+  ["Its cost", 60, (r) => money(r.printTimeCost), true],
+  ["Idle energy", 100, (r) => (r.idleKwh == null && r.printTimeKwh != null ? "— **" : orDash(r.idleKwh, fmtKwh) + (r.partial ? " *" : "")), true],
+  ["Its cost", 60, (r) => money(r.idleCost), true],
+  ["Total", 90, (r) => orDash(r.kwh, fmtKwh) + (r.partial ? " *" : ""), true],
+  ["Its cost", 60, (r) => money(r.energyCost), true],
+  ["Prints", 50, (r) => count(r.prints), true],
 ];
 const RANK_COLS = [
   ["Prints", 46, (r) => count(r.prints), true],
@@ -170,7 +172,11 @@ export function reportPdf(report, span, mode) {
   }
 
   heading("Power");
-  paragraph(POWER_NOTE.replace(/^Power\. /, "") + (report.printers.some((p) => p.partial) ? " * Counted from the power meter's first reading, part-way through." : ""));
+  const marks = [
+    report.printers.some((p) => p.partial) ? `* ${PARTIAL_NOTE}.` : null,
+    report.printers.some((p) => p.idleKwh == null && p.printTimeKwh != null) ? `** ${NO_IDLE_NOTE}.` : null,
+  ].filter(Boolean);
+  paragraph([POWER_NOTE.replace(/^Power\. /, ""), ...marks].join(" "));
   table("Printer", POWER_COLS, report.printers, { ...f, name: "Whole farm" }, "No printers yet.");
 
   // ---- the most printed models and projects
