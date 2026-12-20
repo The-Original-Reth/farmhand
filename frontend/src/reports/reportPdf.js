@@ -38,9 +38,9 @@ const MAIN_COLS = [
   ["Total cost", 62, (r) => est(r, money(r.totalCost), r.filamentCost != null), true],
 ];
 const POWER_COLS = [
-  ["Print time power", 90, (r) => orDash(r.printTimeKwh, fmtKwh), true],
+  ["Print time energy", 100, (r) => orDash(r.printTimeKwh, fmtKwh), true],
   ["Its cost", 60, (r) => money(r.printTimeCost), true],
-  ["Idle power", 90, (r) => (r.idleKwh == null && r.printTimeKwh != null ? "— **" : orDash(r.idleKwh, fmtKwh) + (r.partial ? " *" : "")), true],
+  ["Idle energy", 100, (r) => (r.idleKwh == null && r.printTimeKwh != null ? "— **" : orDash(r.idleKwh, fmtKwh) + (r.partial ? " *" : "")), true],
   ["Its cost", 60, (r) => money(r.idleCost), true],
   ["Total", 90, (r) => orDash(r.kwh, fmtKwh) + (r.partial ? " *" : ""), true],
   ["Its cost", 60, (r) => money(r.energyCost), true],

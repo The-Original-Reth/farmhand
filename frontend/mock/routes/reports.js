@@ -91,7 +91,7 @@ export function reportsRoutes(ctx) {
           else r.print_energy_cost = add(r.print_energy_cost, day.prints * price);
         }
       }
-      // the meter split into print time power and idle power
+      // the meter split into print time energy and idle energy
       for (const [key, day] of Object.entries(splitBy(p, dayKey)).filter(([k]) => inRange(k))) {
         const r = rows[key.slice(0, 7)];
         const price = priceForMonth(prices(), key.slice(0, 7));

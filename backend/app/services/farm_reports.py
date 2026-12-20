@@ -9,7 +9,7 @@ out afresh here: each figure comes from the service behind its own page, added u
 - Filament and its cost (services/farm_cost.py): each printer's prints that used filament, by the day they started.
 - Electricity (services/energy.py): each printer's meter rise by day (the whole printer, idle included) and its prints'
   own energy, each priced at its month's price per kWh (config_store.energy_price_for, as the Power page prices it).
-  The meter's rise is also split into print time power (while a print was running) and idle power (while none was):
+  The meter's rise is also split into print time energy (while a print was running) and idle energy (while none was):
   energy.split_by_day.
 
 A report is split by printer, and by month (a month the days chosen only partly cover counts just those days), so a

@@ -54,8 +54,8 @@ function downloadCsv(filename, period, report) {
   };
   const cash = (v) => (v == null ? null : v.toFixed(2));
   const head = ["Period", "Printer or month", "Prints", "Completed", "Failed", "Cancelled", "Printing (h)", "Utilization (%)",
-    "Filament (g)", "Filament cost ($)", "Electricity (kWh)", "Electricity cost ($)", "Print time power (kWh)",
-    "Print time power cost ($)", "Idle power (kWh)", "Idle power cost ($)", "Total cost ($)", "Prints without a weight",
+    "Filament (g)", "Filament cost ($)", "Electricity (kWh)", "Electricity cost ($)", "Print time energy (kWh)",
+    "Print time energy cost ($)", "Idle energy (kWh)", "Idle energy cost ($)", "Total cost ($)", "Prints without a weight",
     "Prints without a filament price"];
   const line = (name, r) =>
     [period, name, r.prints, r.completed, r.failed, r.cancelled, r.printingHours, r.utilization == null ? null : r.utilization * 100,
@@ -86,9 +86,9 @@ const MAIN_COLS = [
   ["Total cost", "84px", (r) => [<MaybeEstimated estimated={r.estimated > 0 && r.filamentCost != null}>{money(r.totalCost)}</MaybeEstimated>, r.totalCost == null ? c.textFaint : c.heading]],
 ];
 const POWER_COLS = [
-  ["Print time power", "120px", (r) => [orDash(r.printTimeKwh, fmtKwh), r.printTimeKwh == null ? c.textFaint : c.textPrimary]],
+  ["Print time energy", "120px", (r) => [orDash(r.printTimeKwh, fmtKwh), r.printTimeKwh == null ? c.textFaint : c.textPrimary]],
   ["Its cost", "84px", (r) => [money(r.printTimeCost), r.printTimeCost == null ? c.textFaint : c.textPrimary]],
-  ["Idle power", "110px", (r) => [orDash(r.idleKwh, fmtKwh), r.idleKwh == null ? c.textFaint : c.textPrimary, r.idleKwh == null && r.printTimeKwh != null ? NO_IDLE_NOTE : r.partial ? PARTIAL_NOTE : undefined]],
+  ["Idle energy", "110px", (r) => [orDash(r.idleKwh, fmtKwh), r.idleKwh == null ? c.textFaint : c.textPrimary, r.idleKwh == null && r.printTimeKwh != null ? NO_IDLE_NOTE : r.partial ? PARTIAL_NOTE : undefined]],
   ["Its cost", "84px", (r) => [money(r.idleCost), r.idleCost == null ? c.textFaint : c.textPrimary]],
   ["Total", "110px", (r) => [orDash(r.kwh, fmtKwh), r.kwh == null ? c.textFaint : c.teal, r.partial ? PARTIAL_NOTE : undefined]],
   ["Its cost", "84px", (r) => [money(r.energyCost), r.energyCost == null ? c.textFaint : c.teal]],

@@ -981,12 +981,12 @@ way its own page works it out, for just those days.
   cost, electricity and its cost, and total cost, with the whole farm last.
 - **By month** (for a year, or dates across more than one month): the same for the whole farm, month by month; a month
   the dates only partly cover counts just those days.
-- **Power**: each printer's **Print time power** (what its power meter rose by while a print was running), **Idle
-  power** (what it rose by while none was) and their **Total** (the whole printer, as the Electricity tile), each with
+- **Power**: each printer's **Print time energy** (what its power meter rose by while a print was running), **Idle
+  energy** (what it rose by while none was) and their **Total** (the whole printer, as the Electricity tile), each with
   its cost at that month's price per kWh, and its number of prints. The meter is read every few minutes; a rise between
   two readings is shared between print time and idle by how much of that time a print ran, so the two always add up
-  to the total. Before a meter's first reading, print time power is the printer's own measure of each print, and idle
-  power isn't known ("—"). A printer with no power meter (a Prusa printer, or a Klipper one without an energy
+  to the total. Before a meter's first reading, print time energy is the printer's own measure of each print, and idle
+  energy isn't known ("—"). A printer with no power meter (a Prusa printer, or a Klipper one without an energy
   `[sensor]`) shows "—" for both. The CSV has the same columns.
 - **Most printed models** and **projects** (the top 10), as on Statistics.
 - **Download CSV** saves the printer and month tables as a spreadsheet, named for the period
