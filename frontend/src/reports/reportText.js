@@ -46,7 +46,12 @@ export const placedGaps = ({ models }) =>
 // "Most printed models (the top 10 of 14)"
 export const topTitle = (what, list) => `Most printed ${what}${list.count > list.top.length ? ` (the top ${list.top.length} of ${list.count})` : ""}`;
 
+// The two utilizations: printing time over every hour (a year has 8,766), and over 5,000 hours a year (13.69 a day)
+export const UTILIZATION_HINT = "Printing time as a share of every hour of this time (8,766 hours a year), so far";
+export const UTILIZATION_5000_HINT =
+  "Printing time as a share of 5,000 hours for a whole year, or 13.69 hours for each day so far; over 100% is ahead of a 5,000-hour year";
+
 export const PRINTERS_NOTE = "By printer. Rates are out of the prints that ended with a known outcome.";
 export const MONTHS_NOTE = "By month, the whole farm. A month the dates only partly cover counts just those days.";
 export const ABOUT =
-  "The same figures as the Statistics, Farm cost and Power pages, for the days chosen, in this browser's time zone. A print counts on the day it started; its printing time is shared between the days it ran. Utilization is printing time (pauses left out) as a share of each printer's time so far. Filament is weighed and costed from the price and density in each print's G-code or 3MF. Electricity is priced at each month's price per kWh, as set on the Power page. Retired printers aren't counted.";
+  "The same figures as the Statistics, Farm cost and Power pages, for the days chosen, in this browser's time zone. A print counts on the day it started; its printing time is shared between the days it ran. Utilization is printing time (pauses left out) as a share of each printer's time so far: every hour of it (8,766 hours a year), and 5,000 hours for a whole year or 13.69 hours for each day (so 30 days have 410.7 hours; over 100% is ahead of a 5,000-hour year). Filament is weighed and costed from the price and density in each print's G-code or 3MF. Electricity is priced at each month's price per kWh, as set on the Power page. Retired printers aren't counted.";

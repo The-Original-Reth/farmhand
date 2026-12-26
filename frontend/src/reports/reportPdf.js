@@ -24,17 +24,18 @@ const count = (n) => (n ? n.toLocaleString() : "");
 
 // The columns of the tables: [heading, width in points (null: what's left), (row) => text, right-aligned]
 const MAIN_COLS = [
-  ["Prints", 40, (r) => count(r.prints), true],
-  ["Completed", 54, (r) => pct(rates(r).completed), true],
-  ["Failed", 42, (r) => pct(rates(r).failed), true],
-  ["Cancelled", 52, (r) => pct(rates(r).cancelled), true],
-  ["Printing", 52, (r) => hours(r.printingHours), true],
-  ["Utilization", 54, (r) => pct(r.utilization), true],
-  ["Filament", 64, (r) => est(r, orDash(r.grams, fmtGrams)), true],
-  ["Filament cost", 66, (r) => est(r, money(r.filamentCost), r.filamentCost != null), true],
-  ["Electricity", 74, (r) => orDash(r.kwh, fmtKwh), true],
-  ["Electricity cost", 72, (r) => money(r.energyCost), true],
-  ["Total cost", 62, (r) => est(r, money(r.totalCost), r.filamentCost != null), true],
+  ["Prints", 34, (r) => count(r.prints), true],
+  ["Completed", 50, (r) => pct(rates(r).completed), true],
+  ["Failed", 34, (r) => pct(rates(r).failed), true],
+  ["Cancelled", 46, (r) => pct(rates(r).cancelled), true],
+  ["Printing", 44, (r) => hours(r.printingHours), true],
+  ["Util. 8,766 h", 54, (r) => pct(r.utilization), true],
+  ["Util. 5,000 h", 54, (r) => pct(r.utilization5000), true],
+  ["Filament", 52, (r) => est(r, orDash(r.grams, fmtGrams)), true],
+  ["Filament cost", 60, (r) => est(r, money(r.filamentCost), r.filamentCost != null), true],
+  ["Electricity", 68, (r) => orDash(r.kwh, fmtKwh), true],
+  ["Electricity cost", 64, (r) => money(r.energyCost), true],
+  ["Total cost", 54, (r) => est(r, money(r.totalCost), r.filamentCost != null), true],
 ];
 const RANK_COLS = [
   ["Prints", 46, (r) => count(r.prints), true],
@@ -132,17 +133,19 @@ export function reportPdf(report, span, mode) {
     ["Completed", pct(r.completed)],
     ["Failed", pct(r.failed)],
     ["Printing time", hours(f.printingHours)],
-    ["Utilization", pct(f.utilization)],
+    ["Utilization (8,766 h)", pct(f.utilization)],
+    ["Utilization (5,000 h)", pct(f.utilization5000)],
     [f.estimated ? "Filament (partly estimated)" : "Filament", est(f, orDash(f.grams, fmtGrams))],
     ["Filament cost", est(f, money(f.filamentCost), f.filamentCost != null)],
     ["Electricity", orDash(f.kwh, fmtKwh)],
     ["Electricity cost", money(f.energyCost)],
     ["Total cost", money(f.totalCost)],
   ];
-  const tileW = (WIDTH - 4 * 8) / 5;
+  const PER_ROW = 6;
+  const tileW = (WIDTH - (PER_ROW - 1) * 8) / PER_ROW;
   tiles.forEach(([label, value], i) => {
-    const x = M + (i % 5) * (tileW + 8);
-    const top = y + Math.floor(i / 5) * 48;
+    const x = M + (i % PER_ROW) * (tileW + 8);
+    const top = y + Math.floor(i / PER_ROW) * 48;
     doc.rect(x, top, tileW, 40, color.band);
     doc.text(x + 8, top + 13, doc.fit(label, tileW - 16, 8), { size: 8, color: color.muted });
     doc.text(x + 8, top + 31, doc.fit(value, tileW - 16, 13, true), { size: 13, bold: true, color: color.text });
@@ -152,7 +155,7 @@ export function reportPdf(report, span, mode) {
 
   // ---- by printer, by month
   heading("By printer");
-  paragraph(PRINTERS_NOTE.replace(/^By printer\. /, ""));
+  paragraph(`${PRINTERS_NOTE.replace(/^By printer\. /, "")} Util. 8,766 h is printing time over every hour; Util. 5,000 h over 5,000 hours for a whole year, or 13.69 hours a day.`);
   table("Printer", MAIN_COLS, report.printers, { ...f, name: "Whole farm" }, "No printers yet.");
 
   if (report.months.length > 1) {

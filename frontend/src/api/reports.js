@@ -3,12 +3,14 @@
 import { request, timeZone } from "./client.js";
 
 // Each row (a printer's, a month's, the whole farm's): { completed, failed, cancelled, running, unknown, prints,
-// printingHours, utilization (0-1, null with no time), filamentPrints, grams, filamentCost, unweighed, uncosted,
+// printingHours, utilization (0-1, null with no time: printing time over every hour, 8,766 a year), utilization5000
+// (printing time over 5,000 hours for a whole year, otherwise 13.69 hours a day; can be over 1), filamentPrints, grams, filamentCost, unweighed, uncosted,
 // estimated, kwh (the whole printer, from its meter), partial (the meter's first reading is in it), printKwh, printKwhCount,
 // energyCost, printEnergyCost, unpriced (a month with no price per kWh), totalCost }; null where there's nothing to show.
 const row = (r) => ({
   completed: r.completed || 0, failed: r.failed || 0, cancelled: r.cancelled || 0, running: r.running || 0, unknown: r.unknown || 0,
   prints: r.prints || 0, printingHours: r.printing_hours || 0, utilization: r.utilization ?? null,
+  utilization5000: r.utilization_5000 ?? null,
   filamentPrints: r.filament_prints || 0, grams: r.grams ?? null, filamentCost: r.filament_cost ?? null,
   unweighed: r.unweighed || 0, uncosted: r.uncosted || 0, estimated: r.estimated || 0,
   kwh: r.kwh ?? null, partial: !!r.partial, printKwh: r.print_kwh ?? null, printKwhCount: r.print_kwh_count || 0,

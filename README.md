@@ -975,10 +975,15 @@ What it can't know, it says rather than guesses:
 stretch of time, in the browser's time zone: **Month** (arrows or a list, back five years), **Year** (back ten years)
 or **Dates** (any From and To, both counted, up to ten years). It records nothing new: each figure is worked out the
 way its own page works it out, for just those days.
-- Tiles: **prints started**, the share **completed** and **failed**, **printing time**, **utilization**, **filament**
-  and its cost, **electricity** and its cost, and the **total cost** (filament and electricity).
+- Tiles: **prints started**, the share **completed** and **failed**, **printing time**, **utilization** (on 8,766 and on 5,000
+  hours, below), **filament** and its cost, **electricity** and its cost, and the **total cost** (filament and electricity).
 - **By printer**: each printer's prints, completed and failed rates, printing time, utilization, filament and its
   cost, electricity and its cost, and total cost, with the whole farm last.
+- **Utilization** comes twice, in the tiles and both tables:
+  - **Utilization (8,766 h)**: printing time as a share of every hour (a year has 8,766), as on Statistics.
+  - **Utilization (5,000 h)**: printing time as a share of 5,000 hours for a whole calendar year, or 13.69 hours for each
+    day otherwise (so 30 days have 410.7 hours). A year still going counts 13.69 hours for each day so far. It can be
+    over 100%: that printer is ahead of a 5,000-hour year. The whole farm counts every printer's hours.
 - **By month** (for a year, or dates across more than one month): the same for the whole farm, month by month; a month
   the dates only partly cover counts just those days.
 - **Most printed models** and **projects** (the top 10), as on Statistics.

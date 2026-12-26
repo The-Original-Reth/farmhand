@@ -5,6 +5,8 @@ import { HttpError } from "../core.js";
 import { priceForMonth } from "../../src/lib/energyPrice.js";
 
 const MAX_DAYS = 3660;
+// utilization_5000: printing time over 5,000 hours for a whole calendar year that's over, otherwise 13.69 a day gone by
+const WORK_YEAR_HOURS = 5000, WORK_DAY_HOURS = 13.69;
 const COUNTS = ["filament_prints", "unweighed", "uncosted", "estimated", "print_kwh_count"];
 const FLAGS = ["partial", "unpriced"];
 const AMOUNTS = ["grams", "filament_cost", "kwh", "print_kwh", "energy_cost", "print_energy_cost"];
@@ -92,25 +94,29 @@ export function reportsRoutes(ctx) {
         }
       }
     }
-    const finished = (row, f) => {
+    const finished = (row, f, aim) => {
       const out = { ...f, prints: OUTCOMES.reduce((s, o) => s + f[o], 0), ...row };
+      out.utilization_5000 = aim > 0 ? Math.round((f.printing_hours / aim) * 10000) / 10000 : null;
       for (const [k, places] of Object.entries(ROUNDED)) out[k] = round(out[k], places);
       out.total_cost = out.filament_cost == null && out.energy_cost == null ? null : round((out.filament_cost ?? 0) + (out.energy_cost ?? 0), 2);
       return out;
     };
     const { per, elapsed } = stats;
+    const days = windows.reduce((s, w) => s + (w.end - w.start), 0) / 86400;
+    const wholeYear = firstKey.slice(5) === "01-01" && lastKey.slice(5) === "12-31" && firstKey.slice(0, 4) === lastKey.slice(0, 4);
+    const aim = wholeYear && seconds >= days * 86400 - 3600 ? WORK_YEAR_HOURS : (seconds / 86400) * WORK_DAY_HOURS;
     const iso = (s) => new Date(s * 1000).toISOString();
     return {
       start: firstKey, end: lastKey, from: iso(windows[0].start), to: iso(windows.at(-1).end),
       elapsed_hours: Math.round((seconds / 3600) * 100) / 100,
       printers: printers.map((p) => ({
         printer_id: p.id, name: p.name,
-        ...finished(summed(Object.values(byMonth[p.id])), figures(summedStats(keys.map((k) => per[p.id][k])), seconds)),
+        ...finished(summed(Object.values(byMonth[p.id])), figures(summedStats(keys.map((k) => per[p.id][k])), seconds), aim),
       })),
-      farm: finished(summed(ids.flatMap((id) => keys.map((k) => byMonth[id][k]))), figures(summedStats(ids.flatMap((id) => keys.map((k) => per[id][k]))), seconds * ids.length)),
+      farm: finished(summed(ids.flatMap((id) => keys.map((k) => byMonth[id][k]))), figures(summedStats(ids.flatMap((id) => keys.map((k) => per[id][k]))), seconds * ids.length), aim * ids.length),
       months: keys.map((k) => ({
         key: k,
-        ...finished(summed(ids.map((id) => byMonth[id][k])), figures(summedStats(ids.map((id) => per[id][k])), elapsed[k] * ids.length)),
+        ...finished(summed(ids.map((id) => byMonth[id][k])), figures(summedStats(ids.map((id) => per[id][k])), elapsed[k] * ids.length), (elapsed[k] / 86400) * WORK_DAY_HOURS * ids.length),
       })),
       totals: stats.totals, models: stats.models, projects: stats.projects,
     };

@@ -52,6 +52,11 @@ def test_a_month_has_each_printers_prints_filament_and_electricity(farm):
     vt = rows[pid]
     assert (vt["prints"], vt["completed"], vt["cancelled"], vt["failed"]) == (3, 1, 1, 1)
     assert vt["printing_hours"] == pytest.approx(4.0)  # 2 h + two 1 h prints
+    # utilization: every hour of November (720 h), and 13.69 hours for each of its 30 days (410.7 h)
+    assert vt["utilization"] == pytest.approx(4.0 / 720, abs=1e-4)
+    assert vt["utilization_5000"] == pytest.approx(4.0 / (30 * 13.69), abs=1e-4)
+    farm_aim = 30 * 13.69 * len(r["printers"])  # the whole farm: every printer's
+    assert r["farm"]["utilization_5000"] == pytest.approx(r["farm"]["printing_hours"] / farm_aim, abs=1e-4)
     g10, g2 = filament_cost.grams(10_000, 1.75, 1.25), filament_cost.grams(2_000, 1.75, 1.25)
     assert vt["filament_prints"] == 3 and vt["unweighed"] == 1 and vt["uncosted"] == 1
     assert vt["grams"] == pytest.approx(g10 + g2, abs=0.2)
@@ -130,3 +135,23 @@ def test_months_split_at_midnight_in_the_time_zone():
     assert spans[1]["start"] == dt.datetime(2026, 11, 1, tzinfo=UTC)
     assert spans[2]["elapsed"] == 4 * 86400  # December so far
     assert spans[2]["end"] == dt.datetime(2027, 1, 1, tzinfo=UTC)
+
+
+def test_utilization_on_5000_hours_goes_past_100_percent(api, moonraker):
+    """A printer busier than a 5,000-hour year shows it, rather than being held at 100%."""
+    c, fake = api, moonraker
+    pid = c.post("/printers", json={"name": "Busy", "kind": "Voron", "wired_ip": "10.0.6.22"}).json()["id"]
+    fake.add_job("000001", "Frog.gcode", start=_ts(2026, 11, 2), print_s=20 * 3600)  # 20 h on a 24 h day
+    c.post(f"/printers/{pid}/moonraker/sync")
+    r = c.get("/reports", params={"start": "2026-11-02", "end": "2026-11-02", "tz": "UTC"}).json()
+    [busy] = [p for p in r["printers"] if p["printer_id"] == pid]
+    assert busy["utilization"] == pytest.approx(20 / 24, abs=1e-3)
+    assert busy["utilization_5000"] == pytest.approx(20 / 13.69, abs=1e-3)  # 146%
+    assert busy["utilization_5000"] > 1
+
+
+def test_a_whole_year_aims_at_5000_hours_and_a_year_so_far_at_13_69_a_day():
+    assert farm_reports.work_hours(dt.date(2025, 1, 1), dt.date(2025, 12, 31), 365 * 86400) == 5000
+    assert farm_reports.work_hours(dt.date(2024, 1, 1), dt.date(2024, 12, 31), 366 * 86400) == 5000  # a leap year too
+    assert farm_reports.work_hours(dt.date(2026, 1, 1), dt.date(2026, 12, 31), 100 * 86400) == pytest.approx(100 * 13.69)
+    assert farm_reports.work_hours(dt.date(2026, 11, 1), dt.date(2026, 11, 30), 30 * 86400) == pytest.approx(410.7)
