@@ -60,6 +60,9 @@ the folders has is brought in only by Load all settings or Scan projects, never 
 through the versioned plugin API (`routers/plugin_api.py`, `/plugin-api/v1/` on the API port, Bearer token,
 a permission per endpoint, optionally only from the plugin's address, rate-limited per token: those checks are
 `routers/plugin_auth.py`, what plugins send `schemas/plugin_api.py`). It only reads, except
+a slicer plugin's `library:write` (filing its 3MF) and `prints:send` (a G-code to a printer), in
+`services/plugins/library.py` (its manifest's `send_files` puts **Send to <label>** on models, 3MFs and project files,
+`src/plugins/sendFiles.jsx`, which opens its page with the files' refs), and
 `printers:report` and `printers:print`: a Prusa printer connected through a plugin (`PrinterStatusSource`, a third
 **Connection** choice in the printer forms) takes its status from the plugin's reports (`services/printer_reports.py`),
 which `prusalink/client.py` answers from in place of asking the printer, and its prints are handed to the plugin (a

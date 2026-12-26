@@ -15,6 +15,7 @@ import { RedrawPreviewsDialog } from "./RedrawPreviewsDialog.jsx";
 import { ScanStlDialog } from "./ScanStlDialog.jsx";
 import { UploadStlForm } from "./UploadStlForm.jsx";
 import { MODEL_SORTS, sortModelRows } from "./modelSort.js";
+import { modelCandidates, SendSeveralButton } from "../plugins/sendFiles.jsx";
 
 // The Models page's list: the search, the sort, every model as a row, and the upload and scan dialogs. The search
 // and the open dialog are kept by ModelsSection, so they're still there after opening a model and coming back.
@@ -162,12 +163,15 @@ export function ModelList({ query, setQuery, uploadModal, setUploadModal, sort, 
             Redraw previews
           </button>
         </div>
-        <UploadBar
-          onUploadStl={() => setUploadModal("stl")}
-          onUploadBundle={() => setUploadModal("3mf")}
-          onUploadGcode={bundles.length ? () => setUploadModal("gcode") : null}
-          onScan={() => setUploadModal("scan")}
-        />
+        <div style={buttonRow()}>
+          <SendSeveralButton testId="models-send" size={13} candidates={modelCandidates(sourceModels)} />
+          <UploadBar
+            onUploadStl={() => setUploadModal("stl")}
+            onUploadBundle={() => setUploadModal("3mf")}
+            onUploadGcode={bundles.length ? () => setUploadModal("gcode") : null}
+            onScan={() => setUploadModal("scan")}
+          />
+        </div>
       </div>
 
       {sorted.length === 0 && searching ? (
