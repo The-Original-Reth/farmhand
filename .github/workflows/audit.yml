@@ -1,0 +1,44 @@
+# Known security problems in the packages Farmhand uses: looked up every Monday, and on a pull request that changes
+# them. On its own rather than in tests.yml, so a problem found in someone else's package never stops a fix of ours
+# from being published.
+name: Audit
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  pull_request:
+    paths:
+      - backend/requirements.*
+      - frontend/package*.json
+      - .github/workflows/audit.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit
+      # Left out: a crash in Pillow's ImageMath, which Farmhand doesn't use. Take it out once a fixed Pillow is here.
+      - run: pip-audit -r backend/requirements.txt --no-deps --disable-pip --ignore-vuln CVE-2026-137940
+
+  frontend:
+    name: Frontend packages
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # what ships in the page; the build tools (vite) never leave the machine that builds it
+      - run: npm audit --omit=dev --audit-level=high --package-lock-only

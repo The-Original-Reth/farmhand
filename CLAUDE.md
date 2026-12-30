@@ -31,7 +31,8 @@ cd frontend && npm run export:palettes    # after changing a palette: the backen
 Images: `.github/workflows/images.yml` publishes `ghcr.io/the-original-reth/farmhand-api` and `farmhand-web`
 (amd64 + arm64) on each push to main after `tests.yml` (called from it) passes, tagged `sha-<7>`, `main`, `latest`;
 `update.sh` writes `FARMHAND_TAG=sha-<7>` of the checkout to `.env` and builds locally when that tag isn't published.
-Keep `backend/Dockerfile`'s packages and `requirements.txt` installable on arm64 (gmsh is amd64-only, by a marker).
+Keep `backend/Dockerfile`'s packages and `requirements.in` installable on arm64 (gmsh is amd64-only, by a marker).
+`requirements.txt` is the exact versions, compiled from `requirements.in` (the command is at its top): never edit it by hand.
 
 Some backend tests are POSIX-only (`posix_only` marker in `tests/conftest.py`) and parser tests skip when the
 real sample 3MFs aren't present.

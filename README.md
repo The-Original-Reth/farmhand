@@ -16,7 +16,8 @@ the ☰ button at the top left, and the printer list, each printer's page and Mo
   Raspberry Pi OS), or any PC running Ubuntu or Debian, is plenty.
 - **Docker** with its **Compose** plugin, and **git**. Step 1 installs them if you don't have them.
 - **Free network ports** on that computer: **3636** (the web page), **4545** (the server the page talks to) and
-  **2727** (the database, only for looking at it yourself). The browser has to be able to reach the first two.
+  **2727** (the database, only for looking at it yourself, and only from that computer). The browser has to be able to
+  reach the first two.
 
 Farmhand is made of four parts, each in its own Docker container, which are always started together:
 
@@ -1031,7 +1032,7 @@ What it doesn't do: it keeps people out of Farmhand, not out of the printers, ca
 addresses still answer on your network, as do go2rtc's cameras on port 8554. A plugin's page runs inside Farmhand as
 you, so only add plugins you trust. And Farmhand is served over plain `http`, so someone able to listen in on your
 network could read the password as it's typed: use one you use nowhere else, and don't open Farmhand's ports to the
-internet.
+internet. [SECURITY.md](SECURITY.md) has the rest of what to know about keeping Farmhand safe.
 
 ### Appearance
 
@@ -1517,7 +1518,11 @@ backend at all, use mockup mode (above).
   `npm run check:mock` checks the mockup answers every route of the real API.
 - **On GitHub:** every pull request, and every push to `main`, runs both of the above on Linux
   (`.github/workflows/tests.yml`): **Backend tests** (all of them, the Linux-only ones included) and **Frontend
-  build and checks**. Their results show in the pull request's checks.
+  build and checks**, and the **Plugin tests** of `plugins/hello` and `plugins/prusa-connect`. Their results show in
+  the pull request's checks.
+- **Dependencies:** every Monday `.github/workflows/audit.yml` looks for known security problems in the packages used,
+  and Dependabot opens pull requests with newer versions. The backend's exact versions are in
+  `backend/requirements.txt`, worked out from `backend/requirements.in`.
 - **Real hardware:** NAS mounting (SMB and NFS), Moonraker history/maintenance, Mainsail cameras (MJPEG and
   WebRTC through go2rtc) and a Buddy3D camera through Farmhand's go2rtc have been used against real devices. The PrusaLink connection and sending G-code to a Klipper printer follow the printers' published APIs
   but haven't been tried against a real printer yet; if one fails, its message on the page is the printer's own
