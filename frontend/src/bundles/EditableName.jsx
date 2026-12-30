@@ -86,7 +86,10 @@ export function EditableName({ value, onSave, label, textStyle, testId, extensio
           onFocus={(e) => e.target.select()}
           onKeyDown={(e) => {
             if (e.key === "Enter") save();
-            if (e.key === "Escape") cancel();
+            if (e.key === "Escape") {
+              e.preventDefault(); // only the renaming, not a dialog it's in
+              cancel();
+            }
           }}
           aria-label={`New name for ${label}, without ${extension}`}
           spellCheck={false}

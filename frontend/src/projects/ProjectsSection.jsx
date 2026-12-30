@@ -4,6 +4,7 @@ import { arrangeProjectFiles, createProject, deleteProject, renameProject } from
 import { c } from "../theme.js";
 import { useData } from "../data.jsx";
 import { useAction } from "../hooks/useAction.js";
+import { useRowKeys } from "../hooks/useRowKeys.js";
 import { readStoredObject, writeStored } from "../lib/storage.js";
 import { nameCollator } from "../lib/order.js";
 import { ConfirmDialog, DeleteWarning, Modal, ModalActions } from "../components/common/dialogs.jsx";
@@ -33,6 +34,7 @@ function ProjectList({ onOpen }) {
   const { projects } = useData();
   const [creating, setCreating] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const listKeys = useRowKeys();
   const sorted = [...projects].sort((a, b) => nameCollator.compare(a.name, b.name));
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 900 }}>
@@ -58,9 +60,9 @@ function ProjectList({ onOpen }) {
           brings in project folders you already have on the NAS.
         </div>
       ) : (
-        <div style={panelBox({ overflow: "hidden" })}>
+        <div {...listKeys} style={panelBox({ overflow: "hidden" })}>
           {sorted.map((p) => (
-            <Row key={p.id} onClick={() => onOpen(p.id)}>
+            <Row key={p.id} role="link" onClick={() => onOpen(p.id)}>
               <FolderKanban size={16} color={c.textFaint} />
               <span data-testid="project-row" style={uiText(14, c.heading, { marginLeft: 12, overflowWrap: "anywhere" })}>
                 {p.name}

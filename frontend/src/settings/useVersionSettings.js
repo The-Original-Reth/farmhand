@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { errorText, fetchVersionSettings } from "../api.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 
 // A 3MF version's settings, loaded when `versionId` changes: { settings, error }. Both are null while it loads,
 // and stay null with no version. An answer for a version that's no longer asked for is dropped.
@@ -15,6 +16,6 @@ export function useVersionSettings(versionId) {
     return () => {
       cancelled = true;
     };
-  }, [versionId]);
+  }, [versionId, useTryAgain(!!state.error)]);
   return state;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { c } from "../theme.js";
 import { errorText, getStats } from "../api.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 import { monoText, panelBox, uiText } from "../styles.js";
 import { SectionLabel, StatTile } from "../components/common/ui.jsx";
 import { approx, fmtGrams, fmtMetres, plural } from "../lib/format.js";
@@ -135,6 +136,7 @@ export function StatsSection() {
   const [hovered, setHovered] = useState(null);
   const [stats, setStats] = useState(null);
   const [error, setError] = useState(null);
+  const again = useTryAgain(!!error);
 
   useEffect(() => {
     let live = true;
@@ -145,7 +147,7 @@ export function StatsSection() {
     return () => {
       live = false;
     };
-  }, [by, picked]);
+  }, [by, picked, again]);
 
   if (error) return <div style={uiText(13, c.amber)}>Couldn't load the statistics: {error}</div>;
   if (!stats) return <div style={uiText(13, c.textFaint)}>Adding up the print histories…</div>;

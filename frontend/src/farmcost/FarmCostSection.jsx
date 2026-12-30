@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Download, GripVertical, X } from "lucide-react";
 import { c } from "../theme.js";
 import { errorText, getEnergy, getFarmCost } from "../api.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 import { headerButton, monoText, panelBox, uiText } from "../styles.js";
 import { useData } from "../data.jsx";
 import { arranged, moved } from "../lib/order.js";
@@ -210,11 +211,13 @@ export function FarmCostSection({ order = [], onOrder }) {
   const keys = arranged(listed.map((p) => p.id), order);
   const active = keys.map((id) => listed.find((p) => p.id === id));
 
+  const again = useTryAgain(!!error || Object.values(energy).some((e) => e.error));
   useEffect(() => {
     let live = true;
     getFarmCost()
       .then((r) => {
         if (!live) return;
+        setError(null);
         setFilament(Object.fromEntries(r.printers.map((p) => [p.printer_id, p.months])));
         setDaily(Object.fromEntries(r.printers.map((p) => [p.printer_id, { filament: p.days || [], energy: p.energy_days || [] }])));
         setRecords(r.records || null);
@@ -225,7 +228,7 @@ export function FarmCostSection({ order = [], onOrder }) {
     return () => {
       live = false;
     };
-  }, [ids]);
+  }, [ids, again]);
 
   // every month or year with any figures, newest first
   const periods = useMemo(() => {

@@ -126,6 +126,10 @@ into the shapes the UI components use. The API host comes from the browser's own
 `VITE_API_BASE` overrides it. `src/` has one folder per area (models, bundles, printers, power, reports, storage, settings,
 monitor, notes, compare, plugins). Colours come from `palettes.js`/`theme.js`; don't hard-code colours, or the
 contrast check stops covering them (ones no scheme changes, like the white behind previews, are `fixed` there).
+Styles are inline (`styles.js`); `styles.css` holds only what inline can't say (hover, focus, pressed), with its colours
+as variables set in `appearance.js`. Dialogs go through `Modal` or `hooks/useDialog.js` (Esc, Tab kept inside), lists whose
+rows open something through `hooks/useRowKeys.js`. When the API is away `data.jsx` keeps what's shown and retries; a page
+that reads its own data puts `useTryAgain(failed)` among its effect's deps, so what failed is read again.
 
 **Mock backend** (`frontend/mock/`: `server.js` the Vite plugin, `core.js` the in-memory farm and shared helpers,
 `routes/<area>.js` the routes, `data.js` the sample farm): serves `/mock-api` in exactly the real API's shapes. Each

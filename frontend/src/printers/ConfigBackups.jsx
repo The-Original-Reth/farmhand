@@ -10,6 +10,7 @@ import {
   restoreConfigBackupFile,
   takeConfigBackup,
 } from "../api.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 import { foldHeading, headerButton, monoText, panelBox, uiText } from "../styles.js";
 import { ConfirmDialog } from "../components/common/dialogs.jsx";
 import { Badge, SectionToggle, TrashButton } from "../components/common/ui.jsx";
@@ -52,7 +53,7 @@ export function ConfigBackupsSection({ printer, open = true, onToggle }) {
     setMessage(null);
     setActionError(null);
     load();
-  }, [printer.id]);
+  }, [printer.id, useTryAgain(!!error)]);
 
   const backUpNow = () => {
     setMessage(null);

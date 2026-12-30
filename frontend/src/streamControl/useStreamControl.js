@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { errorText, getStreamControl, getStreamPlugins } from "../api.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 
 const STREAMS_EVERY_MS = 5000; // how often the stream plugins are asked how they're doing (only while the page is in view)
 
@@ -42,7 +43,7 @@ export function useStreamControlPage() {
       live = false;
       clearInterval(timer);
     };
-  }, []);
+  }, [useTryAgain(!page && !!loadError)]);
 
   return { page, loadError, take, setPage, reload };
 }

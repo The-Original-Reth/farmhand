@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { c, fixed } from "../theme.js";
 import { DownloadButton } from "../components/common/ui.jsx";
+import { useDialog } from "../hooks/useDialog.js";
 import { monoText, toolButton, uiText } from "../styles.js";
 
 // A project's picture documents shown large, one at a time: its name, which one of how many, Download and Close above
@@ -13,7 +14,7 @@ export function PictureViewer({ pictures, start = 0, onClose }) {
   const [at, setAt] = useState(Math.min(start, pictures.length - 1));
   const [state, setState] = useState("loading"); // loading | shown | failed, for the picture at `at`
   const swipeFrom = useRef(null);
-  const closeRef = useRef(null);
+  const box = useDialog(onClose);
   const several = pictures.length > 1;
   const pic = pictures[at];
   const go = useCallback((step) => setAt((i) => (i + step + pictures.length) % pictures.length), [pictures.length]);
@@ -21,23 +22,19 @@ export function PictureViewer({ pictures, start = 0, onClose }) {
   useEffect(() => setState("loading"), [pic?.src]);
   useEffect(() => {
     const key = (e) => {
-      if (e.key === "Escape") onClose();
-      else if (several && e.key === "ArrowLeft") go(-1);
+      if (several && e.key === "ArrowLeft") go(-1);
       else if (several && e.key === "ArrowRight") go(1);
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [onClose, go, several]);
+  }, [go, several]);
   useEffect(() => {
-    const before = document.activeElement;
-    closeRef.current?.focus();
     const overflow = document.body.style.overflow; // the page behind stays put
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = overflow;
-      before?.focus?.();
     };
   }, []);
   if (!pic) return null;
@@ -62,6 +59,9 @@ export function PictureViewer({ pictures, start = 0, onClose }) {
 
   return (
     <div
+      ref={box}
+      tabIndex={-1}
+      className="fh-dialog"
       data-testid="picture-viewer"
       role="dialog"
       aria-modal="true"
@@ -87,7 +87,7 @@ export function PictureViewer({ pictures, start = 0, onClose }) {
           )}
           <DownloadButton href={pic.download} />
           <button
-            ref={closeRef}
+            autoFocus
             data-testid="picture-close"
             onClick={onClose}
             title="Close (Esc)"

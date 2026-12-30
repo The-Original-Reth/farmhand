@@ -205,7 +205,9 @@ sudo docker compose down -v
   sudo docker compose logs --tail 50 go2rtc
   ```
 
-- **The page loads but stays empty, or says it can't reach the server:** the browser has to reach port 4545 on
+- **"Reconnecting to Farmhand…" at the top:** the API didn't answer (it's restarting during an update, say). What was
+  loaded stays on screen, the page keeps trying by itself, and what couldn't be read is read once it's back.
+- **The page says it can't reach Farmhand's API, and stays that way:** the browser has to reach port 4545 on
   the same computer as well as 3636. Check a firewall isn't blocking it.
 - **You've forgotten Farmhand's password:** see "The password".
 - **A printer says it can't be reached:** its IP, and that the computer running Farmhand can reach it. A Klipper
@@ -1140,7 +1142,10 @@ versions.
 ## Searching models
 
 The **search box** at the top of **Models** narrows the list as you type. Press **/** anywhere on
-the page to jump to it, and **Esc** to clear it (a second **Esc** leaves the box).
+the page to jump to it, and **Esc** to clear it (a second **Esc** leaves the box). The **down arrow** goes from the box
+into the list, the arrow keys, **Home** and **End** from model to model, and **Enter** opens one. The Printers and
+Projects lists work the same way: **Tab** to the list, then the arrow keys. **Esc** closes a dialog, except one that
+only its own buttons close.
 
 - **Every word must match** — in any order, upper or lower case, and not necessarily next to each
   other: `great white` finds *GreatWhiteShark*; `frog shark` finds nothing.
@@ -1454,7 +1459,8 @@ npm run mock
 
 Opens **http://localhost:3637**: the real web interface, running on a built-in sample farm (printers including
 a Core One, models, 3MF files with versions and G-code, print history, energy, maintenance, notes). No backend,
-database or Docker is needed, and changes to the code show up live. Changes you make in the page (notes, stars,
+database or Docker is needed, and changes to the code show up live. To see how the page copes while the API is away, run
+`curl -X POST "http://localhost:3637/mock-api/__outage?seconds=20"`. Changes you make in the page (notes, stars,
 maintenance…) last until the mockup restarts; **Reset sample data** (in the sidebar) starts afresh. The sample
 printers' own web pages are stand-ins the mockup serves (`frontend/mock/printerPages.js`): VT 1190's Mainsail and the
 Core One's PrusaLink show inside Farmhand, V2 BOG's Fluidd refuses to be shown inside another page, and MK4 Shelf's

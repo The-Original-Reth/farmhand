@@ -9,7 +9,7 @@ import { withRoutes } from "../mock/routes/index.js";
 
 // Real routes the mock leaves out on purpose (the page never calls them, or needs a real file or a plugin)
 const NOT_IN_MOCK = {
-  "GET /health": "the container's health check",
+  "GET /health": "answered by mock/server.js itself, with the outage it can act out",
   "GET /source-models/{source_model_id}/bundles": "not called by the page",
   "GET /stream-control/fonts/{key}": "a real font file: the page falls back to its kind of font",
   "GET /stream-control/music/{name}": "a real track: the page's player stays quiet",

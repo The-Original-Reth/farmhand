@@ -1,0 +1,33 @@
+/* The few things inline styles can't say: how something looks while it's pointed at, focused or pressed. Everything else
+   stays in the components (styles.js). The colours are the scheme's own, put in these variables by appearance.js, so a
+   change of look applies here too. */
+
+/* Where the keyboard is. Only shown for the keyboard (and in text boxes), not after a mouse click on a button. */
+:focus-visible {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+}
+
+/* A dialog's own box takes the focus when it opens: the whole box needs no ring */
+.fh-dialog:focus-visible {
+  outline: none;
+}
+
+/* A row of a list that opens something (components/common/ui.jsx's Row, ModelListRow) */
+.fh-row:focus-visible {
+  outline-offset: -2px; /* inside: the list's box clips what's outside it */
+}
+.fh-row {
+  transition: background 0.1s ease;
+}
+@media (hover: hover) {
+  .fh-row:hover {
+    background: var(--fh-row-hover);
+  }
+  button:not(:disabled):hover {
+    filter: brightness(var(--fh-hover-brightness));
+  }
+}
+button:not(:disabled):active {
+  filter: brightness(var(--fh-active-brightness));
+}

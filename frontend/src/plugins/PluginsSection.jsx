@@ -263,7 +263,7 @@ function AddressLine({ plugin: p, onChanged }) {
         <input
           data-testid={`plugin-${p.id}-address-input`} aria-label={`${p.name}'s new address`} autoFocus
           value={address} onChange={(e) => setAddress(e.target.value)} disabled={save.busy}
-          onKeyDown={(e) => { if (e.key === "Escape") close(); }}
+          onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); close(); } }}
           placeholder="http://192.168.10.215:8080"
           style={{ ...fieldBox(), ...mono, flex: "1 1 220px", minWidth: 0, padding: "6px 8px" }}
         />

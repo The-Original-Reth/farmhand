@@ -20,6 +20,7 @@ for (const p of PRESETS) {
   const checks = [
     ...["bg", "panel", "panelAlt", "panelHover"].flatMap((s) => ["heading", "textPrimary", "textMuted", "textFaint"].map((t) => [`${t} on ${s}`, c[t], c[s]])),
     ["accent on panel", c.amber, c.panel], ["accent on its chip", c.amber, c.amberDim],
+    ["focus ring on the page", c.amber, c.bg], ["focus ring on a heading", c.amber, c.panelAlt],
     ["secondary on panel", c.teal, c.panel], ["secondary on its chip", c.teal, c.tealDim],
     ["green on panel", c.green, c.panel], ["green on its chip", c.green, c.greenDim],
     ["danger on panel", c.danger, c.panel],
