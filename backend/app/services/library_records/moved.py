@@ -83,9 +83,7 @@ def drop_doubles(db: Session) -> list[str]:
         if in_use:
             continue
         name = model.name
-        for v in list(model.versions):
-            db.delete(v)  # the entry: the file is the older model's
-        db.delete(model)
+        db.delete(model)  # and its versions' entries with it: the files are the older model's
         db.commit()
         dropped.append(name)
     return dropped

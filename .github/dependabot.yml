@@ -1,0 +1,19 @@
+# Newer versions of what Farmhand is built from, as pull requests: once a week, small updates together in one per part.
+# They're tested like any other pull request, and nothing is merged by itself.
+version: 2
+updates:
+  - package-ecosystem: uv # backend/requirements.txt, compiled from requirements.in
+    directory: /backend
+    schedule: { interval: weekly }
+    groups:
+      backend: { update-types: [minor, patch] }
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly }
+    groups:
+      frontend: { update-types: [minor, patch] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
