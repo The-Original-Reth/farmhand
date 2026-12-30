@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { c, fs, mono, ui } from "../theme.js";
 import { errorText, getConfig, getShares, getStorageSettings, migrateStorage, saveStorageSettings, setConfigBackupLocation, setFarmCostLocation } from "../api.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 import { uiText } from "../styles.js";
 
 import { ConfirmDialog } from "../components/common/dialogs.jsx";
@@ -76,12 +77,13 @@ export function StorageSection({ onSettingsRestored, plugins = [], onOpenPluginP
   useEffect(() => {
     Promise.all([getStorageSettings(), getShares(), getConfig().catch(() => null)])
       .then(([storageInfo, sharesData, config]) => {
+        setError(null);
         setInfo(storageInfo);
         setSharesInfo(sharesData);
         setConfigInfo(config ? config.location : null);
       })
       .catch((e) => setError(errorText(e)));
-  }, []);
+  }, [useTryAgain(!!error)]);
 
   // Shares and the storage locations affect each other (a share's files, what's "ready"), so refresh both
   const reloadAll = async () => {

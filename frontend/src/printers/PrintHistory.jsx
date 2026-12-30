@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { c, fs, ui } from "../theme.js";
 import { fieldBox, foldHeading, monoText, uiText } from "../styles.js";
 import { errorText, getPrintJobs } from "../api.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 
 import { Badge, MaybeEstimated, SectionToggle } from "../components/common/ui.jsx";
 import { ESTIMATED_HINT, fmtCost, fmtDuration, fmtGrams, fmtKwh, fmtMetres, fmtMoney, fmtWhen } from "../lib/format.js";
@@ -73,7 +74,7 @@ export function PrintHistory({ printer, syncTick, open = true, onToggle }) {
   useEffect(() => {
     const t = setTimeout(() => load(0), q ? 250 : 0); // a short pause while typing
     return () => clearTimeout(t);
-  }, [printer.id, status, q, syncTick]);
+  }, [printer.id, status, q, syncTick, useTryAgain(!!error)]);
 
   const control = fieldBox();
   const cols = "minmax(140px, 170px) minmax(200px, 1fr) 100px 90px 80px 90px 80px 90px 80px"; // below ~1030px wide the table scrolls sideways

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { errorText, getPrintProgress, getWebcams, normalizeWebcam } from "../api.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 import { readStoredObject, writeStored } from "../lib/storage.js";
 
 // Finding every printer's cameras for Monitor. Each printer's cameras show as soon as it answers, so one that's off
@@ -52,7 +53,7 @@ export function usePrinterCameras(printers) {
     return () => {
       live = false;
     };
-  }, [ids, round]);
+  }, [ids, round, useTryAgain(Object.values(cams).some((d) => d.error))]);
 
   const resync = () => {
     setResyncing(true);

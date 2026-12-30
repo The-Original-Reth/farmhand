@@ -5,7 +5,8 @@ import { fieldBox, linkButton, monoText, uiText } from "../../styles.js";
 import { formatBytes } from "../../lib/format.js";
 import { TrashButton } from "./ui.jsx";
 
-// A search box with a magnifier and a clear button. Esc clears it, or leaves it when it's already empty.
+// A search box with a magnifier and a clear button. Esc clears it, or leaves it when it's already empty (in a dialog,
+// that Esc closes the dialog).
 // inputRef: for focusing it from outside (optional). style: the box's place on the page (width, margins).
 export function SearchBox({ value, onChange, placeholder, label, testId, clearTestId, inputRef, style }) {
   const ownRef = useRef(null);
@@ -21,8 +22,10 @@ export function SearchBox({ value, onChange, placeholder, label, testId, clearTe
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
-            if (value) onChange("");
-            else e.currentTarget.blur();
+            if (value) {
+              e.preventDefault();
+              onChange("");
+            } else e.currentTarget.blur();
           }
         }}
         placeholder={placeholder}

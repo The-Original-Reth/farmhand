@@ -17,6 +17,7 @@ const UPLOAD_PROCESSING_MS = 1500;
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export function mockApi() {
+  let awayUntil = 0; // POST /__outage?seconds=20: no request is answered until then, as when the API restarts
   const ctx = withRoutes(createCore());
   const { routes, resetFarm, fileRoutes, downloadRoutes, fileVersion, viewPicture, pluginPageRequest, signedIn } = ctx;
 
@@ -42,11 +43,18 @@ export function mockApi() {
           res.end(type === "application/json" ? JSON.stringify(body) : body);
         };
         try {
-          if (!signedIn(req.method, url.pathname, req.headers)) return send(401, { detail: "Sign in to Farmhand first.", kind: "sign_in" });
           if (req.method === "POST" && url.pathname === "/__reset") {
             resetFarm();
             return send(200, { reset: true });
           }
+          if (req.method === "POST" && url.pathname === "/__outage") {
+            const seconds = Math.min(600, Number(url.searchParams.get("seconds") ?? 20) || 0);
+            awayUntil = Date.now() + seconds * 1000;
+            return send(200, { seconds });
+          }
+          if (Date.now() < awayUntil) return req.socket.destroy();
+          if (req.method === "GET" && url.pathname === "/health") return send(200, { status: "ok" });
+          if (!signedIn(req.method, url.pathname, req.headers)) return send(401, { detail: "Sign in to Farmhand first.", kind: "sign_in" });
           if (req.method === "GET") {
             for (const [re, get] of fileRoutes) {
               const m = url.pathname.match(re);

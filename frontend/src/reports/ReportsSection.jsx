@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Download, FileText } from "lucide-react";
 import { c } from "../theme.js";
 import { errorText, getReport } from "../api.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 import { fieldBox, headerButton, monoText, panelBox, uiText } from "../styles.js";
 import { MaybeEstimated, SectionLabel, StatTile } from "../components/common/ui.jsx";
 import { approx, fmtCost as money, fmtGrams, fmtKwh } from "../lib/format.js";
@@ -131,6 +132,7 @@ export function ReportsSection() {
   const [range, setRange] = useState(() => ({ start: `${thisMonth()}-01`, end: today() }));
   const [fetched, setFetched] = useState(null);
   const [error, setError] = useState(null);
+  const again = useTryAgain(!!error);
 
   const badRange = mode === "range" && (!range.start || !range.end ? "Choose both dates." : range.end < range.start ? "The end date is before the start date." : null);
   const span = useMemo(() => (badRange ? null : covers(mode, month, year, range)), [mode, month, year, range, badRange]);
@@ -145,7 +147,7 @@ export function ReportsSection() {
     return () => {
       live = false;
     };
-  }, [span?.start, span?.end]);
+  }, [span?.start, span?.end, again]);
 
   // the report for the days chosen now (not one still on screen from the choice before)
   const report = span && fetched && fetched.start === span.start && fetched.end === span.end ? fetched : null;

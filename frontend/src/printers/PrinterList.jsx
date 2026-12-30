@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Cable, Lock, Printer, ScanSearch, Stic
 import { c, fs, ui } from "../theme.js";
 import { headerButton, monoText, toolButton, uiText } from "../styles.js";
 import { useData } from "../data.jsx";
+import { useRowKeys } from "../hooks/useRowKeys.js";
 import { usePhone } from "../hooks/useMediaQuery.js";
 
 import { Modal } from "../components/common/dialogs.jsx";
@@ -49,6 +50,7 @@ export function PrinterList({ setPath, sort: printerSort, onSortChange }) {
   const { printers, bundlesForPrinter } = useData();
   const [addPrinterOpen, setAddPrinterOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
+  const listKeys = useRowKeys();
   const phone = usePhone(); // a card per printer, rather than a row of columns
   // a column's arrow: the first click sorts by it A→Z (or low to high), the next reverses it
   const sortBy = (key) => onSortChange({ key, dir: printerSort.key === key && printerSort.dir === "asc" ? "desc" : "asc" });
@@ -78,7 +80,7 @@ export function PrinterList({ setPath, sort: printerSort, onSortChange }) {
           <AddPrinterForm onClose={() => setAddPrinterOpen(false)} />
         </Modal>
       )}
-      <div style={{ border: `1px solid ${c.border}`, borderRadius: 4, overflow: "hidden" }}>
+      <div {...listKeys} style={{ border: `1px solid ${c.border}`, borderRadius: 4, overflow: "hidden" }}>
         {/* the column headings; on a phone, just the ones that sort, in a line above the cards */}
         <div
           data-testid="printer-list-heading"
@@ -138,7 +140,7 @@ export function PrinterList({ setPath, sort: printerSort, onSortChange }) {
           );
           const status = p.decommissioned ? <Badge>decommissioned</Badge> : <Badge tone="green">active</Badge>;
           return (
-            <Row key={p.id} onClick={() => setPath([{ label: "Printers" }, { printerId: p.id }])}>
+            <Row key={p.id} role="group" aria-label={`${p.name}, ${p.kind}. Enter opens its page`} onClick={() => setPath([{ label: "Printers" }, { printerId: p.id }])}>
               {phone ? (
                 // a card: the name and status, the type, then the addresses with the web UI button
                 <div data-testid="printer-card" style={{ display: "flex", flexDirection: "column", gap: 6, width: "100%", minWidth: 0 }}>

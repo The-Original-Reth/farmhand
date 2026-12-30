@@ -1,9 +1,9 @@
 // Farmhand's one password, as the real API's routers/access.py: kept in memory, with a made-up sign-in per password.
-// server.js asks `signedIn` before every other route. (The password is only ever compared here: it's a mockup.)
+// server.js asks `signedIn` before every other route (but its own: /health, /__reset, /__outage). (The password is only ever compared here: it's a mockup.)
 import { HttpError } from "../core.js";
 
 const COOKIE = "farmhand_mock_session";
-const OPEN = new Set(["GET /access", "POST /access/sign-in", "POST /access/sign-out", "POST /__reset"]);
+const OPEN = new Set(["GET /access", "POST /access/sign-in", "POST /access/sign-out"]);
 
 export function accessRoutes(ctx) {
   const { farm, on } = ctx;

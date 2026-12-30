@@ -55,7 +55,10 @@ function NameInput({ value, onChange, onEnter, onEscape, placeholder, testId, di
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === "Enter") onEnter();
-        if (e.key === "Escape") onEscape();
+        if (e.key === "Escape") {
+          e.preventDefault(); // only the typing, not a dialog it's in
+          onEscape();
+        }
       }}
       style={{ ...fieldBox(), ...mono, fontSize: fs(12), padding: "4px 8px", flex: "1 1 220px", minWidth: 0 }}
     />

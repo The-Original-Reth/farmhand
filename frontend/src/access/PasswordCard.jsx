@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getAccess, setPassword, signOut } from "../api.js";
 import { Badge } from "../components/common/ui.jsx";
 import { useAction } from "../hooks/useAction.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 import { buttonRow, cancelButton, panelBox, primaryButton, toolButton, uiText } from "../styles.js";
 import { c } from "../theme.js";
 import { PasswordField } from "./PasswordField.jsx";
@@ -19,7 +20,7 @@ export function PasswordCard() {
   const { busy, error, setError, run } = useAction();
   useEffect(() => {
     run(async () => setIsSet((await getAccess()).passwordSet));
-  }, []);
+  }, [useTryAgain(isSet == null && !!error)]);
 
   const open = (which) => {
     setForm(which);

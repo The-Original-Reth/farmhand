@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { StickyNote } from "lucide-react";
 import { c, fixed } from "../theme.js";
+import { rowProps } from "../hooks/useRowKeys.js";
 import { uiText } from "../styles.js";
 
 import { Badge, Thumb } from "../components/common/ui.jsx";
@@ -9,7 +9,6 @@ import { notesHint, plural } from "../lib/format.js";
 
 // stacked: too narrow for the name beside the badges, so the badges go on a line under it
 export function ModelListRow({ model, bundleCount, printerCount, borderBottom, borderRight, onOpen, words = [], reasons = [], stacked = false }) {
-  const [hover, setHover] = useState(false);
   const badges = (
     <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center", ...(stacked && { flexWrap: "wrap", marginTop: 6 }) }}>
       {model.notes && (
@@ -24,10 +23,10 @@ export function ModelListRow({ model, bundleCount, printerCount, borderBottom, b
   );
   return (
     <div
+      {...rowProps}
       data-testid="model-row"
+      role="link"
       onClick={onOpen}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
       style={{
         display: "flex",
         alignItems: "center",
@@ -35,7 +34,6 @@ export function ModelListRow({ model, bundleCount, printerCount, borderBottom, b
         minWidth: 0,
         padding: "10px 14px",
         cursor: "pointer",
-        background: hover ? c.panelAlt : "transparent",
         borderBottom: borderBottom ? `1px solid ${c.border}` : "none",
         borderRight: borderRight ? `1px solid ${c.border}` : "none",
       }}
