@@ -1,5 +1,5 @@
 // Settings: appearance and preferences, kept on the server, and their copy on the NAS (Save all / Load all).
-import { API_BASE, jsonBody, normalizeFolderStatus, post, request } from "./client.js";
+import { API_BASE, CREDENTIALS, jsonBody, normalizeFolderStatus, post, request } from "./client.js";
 
 const normalizeConfigLocation = (l) => ({
   path: l.path,
@@ -81,7 +81,7 @@ export const setConfigLocation = async ({ path, ifExists = "ask" }) => {
 // For the moment a page is closing: `keepalive` lets the request finish after the page has gone
 export const saveConfigOnExit = (patch) => {
   try {
-    fetch(`${API_BASE}/settings/config`, { ...jsonBody("PUT", patch), keepalive: true });
+    fetch(`${API_BASE}/settings/config`, { ...jsonBody("PUT", patch), credentials: CREDENTIALS, keepalive: true });
   } catch {
     /* nothing more can be done; the unsent change is remembered and tried again on the next visit */
   }

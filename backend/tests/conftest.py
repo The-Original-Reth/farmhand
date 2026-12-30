@@ -44,6 +44,17 @@ def _no_remembered_addresses(monkeypatch):
     monkeypatch.setattr(printer_links, "_answered", {})
 
 
+@pytest.fixture(autouse=True)
+def _no_remembered_password(monkeypatch):
+    """Whether a password is set, and wrong ones tried, are forgotten between tests: each has its own database."""
+    from app.services import access
+
+    access.forget()
+    monkeypatch.setattr(access, "_wrong", {})
+    yield
+    access.forget()
+
+
 def _nothing_answers(request: httpx.Request) -> httpx.Response:
     raise httpx.ConnectError("nothing answers in the tests", request=request)
 

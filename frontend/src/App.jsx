@@ -6,6 +6,7 @@ import { monoText } from "./styles.js";
 import { API_BASE, errorText } from "./api.js";
 import { DataProvider, useData } from "./data.jsx";
 
+import { AccessGate } from "./access/AccessGate.jsx";
 import { CompareTray } from "./compare/CompareTray.jsx";
 import { DiffView } from "./compare/DiffView.jsx";
 import { Modal } from "./components/common/dialogs.jsx";
@@ -125,8 +126,11 @@ function SectionPage({ section, nav, compare, settings, plugins }) {
   }
 }
 
-function FarmhandApp() {
+function FarmhandApp({ signIns }) {
   const { printers, sourceModels, bundles, projects, bundleTitle, versionIndex, loading, error, refresh, refreshPrinters } = useData();
+  React.useEffect(() => {
+    if (signIns && error) refresh(); // it had failed for want of the sign-in
+  }, [signIns]);
   // Held HERE (not in a provider above) so that a change of look re-renders everything below
   const settings = useSavedSettings();
   const plugins = usePlugins(); // for the menu's plugin pages and the Plugins page
@@ -282,9 +286,13 @@ class ErrorBoundary extends React.Component {
 export default function App() {
   return (
     <ErrorBoundary>
-      <DataProvider>
-        <FarmhandApp />
-      </DataProvider>
+      <AccessGate>
+        {({ signIns }) => (
+          <DataProvider>
+            <FarmhandApp signIns={signIns} />
+          </DataProvider>
+        )}
+      </AccessGate>
     </ErrorBoundary>
   );
 }
