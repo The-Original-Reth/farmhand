@@ -105,6 +105,13 @@ absolute paths. Chosen roots must contain a `.farmhand-storage` marker or writes
 unmounted share is detected). Writes go to a temp name and are then renamed; deletes only remove recorded files,
 never a recursive delete.
 
+**The password** (Settings › Password, `services/access.py`): one for the whole farm, optional. `access_gate.py` is a
+middleware in front of every route, so a new one is behind it by itself; `OPEN` / `OPEN_UNDER` there are the exceptions
+(the plugin API has its own tokens), and `tests/test_access.py` tries every route. The sign-in is a SameSite=Strict
+HttpOnly cookie, so pictures and downloads carry it by themselves; a `fetch` to the API outside `client.js` needs
+`credentials: CREDENTIALS`. nginx asks `/access/check` before go2rtc's video, and `plugins/pages.py` strips the cookie
+before a plugin sees the request.
+
 **Settings mirror**: a middleware in `change_hooks.py` calls `config_service.request_mirror()` after every successful
 mutating request, which writes `farmhand-config.json` plus per-printer/per-model JSON files to a chosen folder, and
 writes the project/model/3MF records beside their files (`project_records`, `library_records`, all through

@@ -633,6 +633,9 @@ network reaches. It's never passed on by Farmhand's web page server (port 3636).
   and takes the address only when its `id` is your plugin's. Your token and permissions stay the same, so nothing
   changes on your side; your calls are then taken from the new address.
 - **How often.** Each token may make 10 calls a second (60 at once after a quiet spell); beyond that is 429.
+- **Not the password.** Farmhand's own password (Settings › Password) is for people: your plugin never needs it, and
+  its token opens only the plugin API. The browser's sign-in is taken out of the requests Farmhand passes on to your
+  page.
 - **Switching off.** A plugin switched off on the Plugins page has its token refused until it's switched on again.
 
 The settings copy (the settings folder) lists the plugins added, their addresses, permissions and whether they're

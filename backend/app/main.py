@@ -10,10 +10,11 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
 
 from . import background, change_hooks, storage
+from .access_gate import AccessGate
 from .database import SessionLocal, create_schema, engine
 from .notes import NotesConflict, conflict_response
 from .routers import (
-    bundles, config_backups, config_settings, farm_cost, moonraker, plugin_api, plugins, printers, projects, prusalink, source_models,
+    access, bundles, config_backups, config_settings, farm_cost, moonraker, plugin_api, plugins, printers, projects, prusalink, source_models,
     reports, stats, storage_settings, stream_control,
 )
 from .services import storage_settings_service
@@ -42,18 +43,21 @@ app = FastAPI(
     version="1.7.4",
 )
 
+# Before CORS, so that wraps it: the page can read a "sign in first" too
+app.add_middleware(AccessGate)
+
 # Dev-friendly CORS: the frontend runs on its own port (3636), a different
 # origin from the API (4545), so the browser needs explicit permission.
 # Matching by regex (any host, port 3636) rather than a fixed "localhost"
 # origin, since this is commonly accessed by its LAN IP or hostname (e.g.
 # a Raspberry Pi reached from another machine) rather than literally
-# "localhost". No cookies/auth are used, so allow_credentials stays off —
-# tighten this to a real domain allowlist before this is exposed beyond
-# a trusted local network.
+# "localhost". Credentials are allowed for the sign-in cookie. Another website
+# on port 3636 gains nothing by it: the cookie is SameSite=Strict, so the
+# browser only sends it for pages of this same host.
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=r"https?://.*:3636$",
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -61,6 +65,7 @@ app.add_middleware(
 change_hooks.install(app)  # what a change made through the API writes to the NAS afterwards
 
 
+app.include_router(access.router)
 app.include_router(printers.router)
 app.include_router(projects.router)
 app.include_router(source_models.router)

@@ -7,6 +7,7 @@ import { ConfirmDialog } from "../components/common/dialogs.jsx";
 import { plural } from "../lib/format.js";
 import { FolderPicker } from "./FolderPicker.jsx";
 import { useSettingsCopy } from "./useSettingsCopy.jsx";
+import { PasswordCard } from "../access/PasswordCard.jsx";
 import { SaveLocationCard } from "./SaveLocationCard.jsx";
 import { PluginSettings, SettingsHeading } from "../plugins/PluginSettings.jsx";
 
@@ -126,6 +127,7 @@ export function StorageSection({ onSettingsRestored, plugins = [], onOpenPluginP
           {slow}
         </div>
       )}
+      <PasswordCard />
       {/* The save location: one place on the NAS for everything, then Save all and Load all settings */}
       <SaveLocationCard
         shares={sharesInfo.shares}

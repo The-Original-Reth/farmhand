@@ -18,7 +18,7 @@ const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export function mockApi() {
   const ctx = withRoutes(createCore());
-  const { routes, resetFarm, fileRoutes, downloadRoutes, fileVersion, viewPicture, pluginPageRequest } = ctx;
+  const { routes, resetFarm, fileRoutes, downloadRoutes, fileVersion, viewPicture, pluginPageRequest, signedIn } = ctx;
 
   // ------------------------------------------------------------------ the Vite plugin
   return {
@@ -42,6 +42,7 @@ export function mockApi() {
           res.end(type === "application/json" ? JSON.stringify(body) : body);
         };
         try {
+          if (!signedIn(req.method, url.pathname, req.headers)) return send(401, { detail: "Sign in to Farmhand first.", kind: "sign_in" });
           if (req.method === "POST" && url.pathname === "/__reset") {
             resetFarm();
             return send(200, { reset: true });
@@ -99,6 +100,10 @@ export function mockApi() {
             await new Promise((done) => setTimeout(done, 120 + Math.random() * 180)); // feels like a real network
             const out = await r.handler(params, body, url.searchParams, req.headers);
             if (typeof out?.stream === "function") return out.stream(req, res); // server-sent events (the plugin API's /events)
+            if (out?.json) { // (the password's routes: an answer that comes with a cookie)
+              if (out.setCookie) res.setHeader("Set-Cookie", out.setCookie);
+              return send(200, out.json);
+            }
             return Array.isArray(out) && typeof out[0] === "number" && out.length === 2 ? send(out[0], out[1]) : send(200, out);
           }
           return send(404, { detail: `The mockup doesn't know ${req.method} ${url.pathname}` });

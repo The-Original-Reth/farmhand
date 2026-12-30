@@ -47,8 +47,8 @@ files from the farm, not synthetic ones).
 - Alembic migrations — currently uses `Base.metadata.create_all()` on
   startup, fine for early development, not for a production DB with data
   worth preserving across schema changes
-- Auth/permissions (none — internal tool assumption carried over from the
-  mockup)
+- Users and permissions: there's one password for everyone (`app/access_gate.py`), and whoever has it can do
+  everything
 - STEP viewer / three.js rendering pipeline (deferred per spec, revisit
   once this core is further along)
 - Cloud file storage (currently local disk under `storage/`, behind a
@@ -129,8 +129,17 @@ Postgres instance running.
 
 ## API overview
 
+Once a password is set, every route but `/health`, `/access`, `/access/sign-in`, `/access/sign-out`, the plugin
+API (its own tokens), `/plugins/farmhand-plugin.js` and the stream's fonts answers **401** `{detail, kind: "sign_in"}`
+without the sign-in cookie. A new route is behind it by itself (`app/access_gate.py`).
+
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/access` | `{password_set, signed_in}`: whether Farmhand has a password, and whether this browser is signed in (always, without one) |
+| POST | `/access/sign-in` | `{password}`: signs this browser in with a cookie. **403** for a wrong one, **429** after 5 wrong ones from an address (for 30 s) |
+| POST | `/access/sign-out` | Signs this browser out |
+| GET | `/access/check` | **204** when signed in, else 401: what the web server asks before passing on a camera's video |
+| PUT | `/access/password` | Set, change or (null) take away the password: `{password, current?}`; `current` is needed once there is one (**403** when it's wrong). **422** for one under 8 characters. Signs every other browser out. Forgotten: `python -m app.forget_password` |
 | GET | `/projects` | Every project, by name: `{id, name, created_at, doc_files, cad_files, stl_files, threemf_files, source_model_ids, source_models, bundle_ids, printer_ids, parts}`. `doc_files` (its documents: any file), `cad_files`, `stl_files` and `threemf_files` (its own STLs and 3MFs, not in Models) are `[{id, name, created_at, versions: [{version, filename, size_bytes, note, uploaded_at, has_preview}]}]` (a file's `name` is its newest version's; versions newest first). A 3MF also has `printer_id`, and each of its versions `gcode_name`; an STL has `need` and `have`. `source_model_ids`, `bundle_ids` and `printer_ids` are the models, 3MFs and printers from the rest of Farmhand it uses, in the order they were added; `source_models` lists those models with `{id, need, have}`; `parts` is its BOM, `[{id, name, need, have, link, note}]` |
 | POST | `/projects` | Make a project: `{name}` (spaces tidied). **409** if it's empty, over 200 characters, or another project's name (any case) |
 | GET | `/projects/scan?path=` | The folders inside `path` (under the browse root, and not Farmhand's own project files folder; **422** otherwise), each as the project it would become: `{path, folders: [{name, path, files: {doc, cad, stl, threemf, gcode}, total, in_farmhand, error}]}` |
@@ -303,6 +312,7 @@ app/
   storage/       # local-disk file storage, swappable later
   config.py      # env-based settings
   database.py    # engine/session setup
+  access_gate.py # the one password in front of every route
   main.py        # app entrypoint
 tests/
 ```

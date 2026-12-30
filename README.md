@@ -136,6 +136,7 @@ The first things to do, in this order. Everything is done in the web page; there
 5. **Models**: upload STL models and 3MF files, or copy them onto the NAS and use **Scan STL folder**.
 6. **Monitor**: every printer's camera on one screen. Klipper printers' cameras appear by themselves, as set up
    in Mainsail.
+7. **Settings › Password**: until you set one, anyone on your network can open Farmhand (see "The password").
 
 ## Updating
 
@@ -205,6 +206,7 @@ sudo docker compose down -v
 
 - **The page loads but stays empty, or says it can't reach the server:** the browser has to reach port 4545 on
   the same computer as well as 3636. Check a firewall isn't blocking it.
+- **You've forgotten Farmhand's password:** see "The password".
 - **A printer says it can't be reached:** its IP, and that the computer running Farmhand can reach it. A Klipper
   printer that answers but refuses needs its Moonraker API key, or Farmhand added to `trusted_clients`.
 - **A camera doesn't show on Monitor:** under the cameras, *No camera* lists the printers without one; point at
@@ -1006,6 +1008,31 @@ meter whose first reading falls in the period. Retired printers aren't counted.
 location** (where a copy of the settings is kept on the network) is on the Settings page itself,
 since it's about where things are stored.
 
+### The password
+
+**Settings › Password** sets one password for the whole farm. Each browser is asked for it once and then stays signed
+in, for a year from when it last opened Farmhand (or until **Sign out this browser**). Without a password Farmhand is open to
+everyone on your network, as a new one is, and as one updated from an older version stays until you set it.
+
+- **Changing it** asks for the current one, and signs every other browser out. **Remove password…** opens Farmhand up again.
+- **Plugins and streams keep working:** they read Farmhand with their own tokens, never with the password.
+- **Forgotten it?** On the computer Farmhand runs on, in the Farmhand folder:
+
+  ```bash
+  sudo docker compose exec api python -m app.forget_password
+  ```
+
+  That takes the password away. Set a new one in Settings straight after.
+- After 5 wrong passwords, a computer has to wait 30 seconds before it can try again.
+- The password is kept only as a hash in Farmhand's database: never in the copy of the settings on the NAS, so a
+  Farmhand brought back with **Load all settings** has none until you set it.
+
+What it doesn't do: it keeps people out of Farmhand, not out of the printers, cameras and plugins themselves, whose own
+addresses still answer on your network, as do go2rtc's cameras on port 8554. A plugin's page runs inside Farmhand as
+you, so only add plugins you trust. And Farmhand is served over plain `http`, so someone able to listen in on your
+network could read the password as it's typed: use one you use nowhere else, and don't open Farmhand's ports to the
+internet.
+
 ### Appearance
 
 - **Colour scheme:** *Farmhand* (the default, with brighter, whiter text), *Classic grey* (the
@@ -1291,7 +1318,8 @@ share.
 | POST | `/settings/config/save-all` | Save all: everything written to the settings folder now, and every project's, model's and 3MF's record beside its files (`records`: how many); with none chosen, `farmhand-configs` beside the STL folder (`if_exists` as above when it already holds settings) |
 | POST | `/settings/config/restore` | Load the settings file (and printer and model records) in the chosen folder, then bring in every model, 3MF and project from the records beside the files that isn't here, and the files another Farmhand added to a project both have (`brought_in`: `{models, threemfs, projects: [{name, files, added}]}`) |
 
-The full API, with every route, is described at **http://localhost:4545/docs**.
+The full API, with every route, is described at **http://localhost:4545/docs** (with a password set, sign in to
+Farmhand in the same browser first).
 
 ### Safety checks
 
@@ -1475,7 +1503,8 @@ cd frontend
 npm install
 VITE_API_BASE=http://localhost:4545 npm run dev
 ```
-Vite's dev server also runs on 3636 (configured in `vite.config.js`). For working on the interface without a
+Open it at the same host name as `VITE_API_BASE` (both `localhost`): the sign-in is a cookie, which a browser
+doesn't send to another host. Vite's dev server also runs on 3636 (configured in `vite.config.js`). For working on the interface without a
 backend at all, use mockup mode (above).
 
 ### Testing

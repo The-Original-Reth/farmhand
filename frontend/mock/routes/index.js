@@ -1,5 +1,6 @@
 // Every part's routes, in the order they're added: each gets the helpers of core.js and of the parts before it (ctx),
 // so a part comes after those whose helpers it uses. server.js and scripts/check-mock.mjs both use this list.
+import { accessRoutes } from "./access.js";
 import { projectsRoutes } from "./projects.js";
 import { printersRoutes } from "./printers.js";
 import { libraryRoutes } from "./library.js";
@@ -17,7 +18,7 @@ import { streamControlRoutes } from "./streamControl.js";
 import { backupsRoutes } from "./backups.js";
 
 export const ROUTE_PARTS = [
-  projectsRoutes, printersRoutes, libraryRoutes, printingRoutes, camerasRoutes, costsRoutes, saveLocationRoutes,
+  accessRoutes, projectsRoutes, printersRoutes, libraryRoutes, printingRoutes, camerasRoutes, costsRoutes, saveLocationRoutes,
   maintenanceRoutes, statsRoutes, reportsRoutes, settingsRoutes, filesRoutes, pluginsRoutes, streamControlRoutes, backupsRoutes,
 ];
 

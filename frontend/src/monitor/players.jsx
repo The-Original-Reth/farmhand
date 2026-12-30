@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { API_BASE } from "../api.js";
+import { API_BASE, CREDENTIALS } from "../api.js";
 import { fixed, fs, ui } from "../theme.js";
 import { frameCounter, useMeasuredVideo } from "./liveInfo.js";
 
@@ -166,7 +166,9 @@ function go2rtc(pc, streamUrl, fail) {
 // keeps sending it the video for up to 15 minutes, and a few of those fill all its viewer places and its Wi-Fi.
 function cameraStreamer(pc, streamUrl, fail) {
   const post = async (body) => {
-    const r = await fetch(streamUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    // (Farmhand's sign-in goes to Farmhand's API only: a printer allows any page to ask, which a browser refuses with one)
+    const credentials = streamUrl.startsWith(`${API_BASE}/`) ? CREDENTIALS : "omit";
+    const r = await fetch(streamUrl, { method: "POST", credentials, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return r;
   };

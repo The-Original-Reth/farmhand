@@ -8,6 +8,15 @@ const defaultApiBase = `${window.location.protocol}//${window.location.hostname}
 
 export const API_BASE = import.meta.env.VITE_API_BASE || defaultApiBase;
 
+// Every call carries this browser's sign-in, a cookie (services/access.py). An answer that says it's needed (kind
+// "sign_in": Farmhand has a password, or a new one) is told to whoever asked with onSignInNeeded: access/AccessGate.jsx.
+export const CREDENTIALS = "include";
+const signInNeeded = new Set();
+export const onSignInNeeded = (fn) => {
+  signInNeeded.add(fn);
+  return () => signInNeeded.delete(fn);
+};
+
 // A failed answer as the error thrown: the backend's own words (its detail) when it gave them, else the status
 const httpError = (status, statusText, body) => {
   let detail = `${status} ${statusText}`;
@@ -15,13 +24,14 @@ const httpError = (status, statusText, body) => {
   const error = new Error(detail);
   error.status = status;
   error.body = body;
+  if (status === 401 && body?.kind === "sign_in") signInNeeded.forEach((fn) => fn());
   return error;
 };
 
 // options.onProgress (an upload): sent with sendWithProgress below, which says how far along it is
 export async function request(path, options = {}) {
   if (options.onProgress) return sendWithProgress(path, options);
-  const res = await fetch(`${API_BASE}${path}`, options);
+  const res = await fetch(`${API_BASE}${path}`, { credentials: CREDENTIALS, ...options });
   if (!res.ok) {
     let body = null;
     try {
@@ -46,6 +56,7 @@ function sendWithProgress(path, { method = "GET", headers, body, signal, onProgr
     if (signal?.aborted) return reject(cancelledError());
     const xhr = new XMLHttpRequest();
     xhr.open(method, `${API_BASE}${path}`);
+    xhr.withCredentials = true;
     for (const [name, value] of Object.entries(headers || {})) xhr.setRequestHeader(name, value);
     let total = 0;
     xhr.upload.onprogress = (e) => {
