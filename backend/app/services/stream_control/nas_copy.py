@@ -13,7 +13,8 @@ seconds; and when Scan folder is pressed or the design saved):
 Which side changed is told by what each file was when the two were last the same (STATE, in the working copy: each
 file's size and modified time on each side). A file changed on both sides since: the newer wins. Only the stream
 folder's own files are ever copied or taken out (pictures, slideshows' pictures and their order, music): nothing
-else in it is touched, and a slideshow's folder is only taken out once nothing else is left in it.
+else in it is touched, and a slideshow's folder is only taken out once nothing else is left in it. A folder or file that
+couldn't be read (the NAS hiccuped) isn't taken as deleted: it's left as it is on both sides, and tried again.
 
 Until the first copying from the NAS has finished (after updating to this, or on a new disk), Stream control goes on
 working from the NAS folder itself, as it did before, so the stream plugins never see the folder half there.
@@ -26,6 +27,7 @@ import os
 import shutil
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -100,39 +102,50 @@ def changed() -> None:
 # ------------------------------------------------------------------ copying
 
 
-def _files(root: Path) -> dict[str, tuple[int, int]]:
+class Listing:
+    """One side's files as found (_list)."""
+
+    def __init__(self) -> None:
+        self.files: dict[str, tuple[int, int]] = {}
+        self.unread: dict[str, str] = {}  # what couldn't be read ("music/", or one file), and why
+
+    def missed(self, rel: str) -> bool:
+        """It may be there: it, or the folder it's in, couldn't be read."""
+        return any(rel == u or (u.endswith("/") and rel.startswith(u)) for u in self.unread)
+
+
+def _list(root: Path) -> Listing:
     """The stream folder's own files: {"images/logo.png": (size, modified ns), "slideshows/Prints/a.jpg": ...,
     "slideshows/Prints/.farmhand-order.json": ..., "music/beat.mp3": ...}, plus each slideshow's folder ("slideshows/Prints/":
-    (-1, 0))."""
+    (-1, 0)); and what couldn't be read, which isn't the same as not being there."""
     from .media import IMAGES, MUSIC, ORDER_FILE, PICTURE_TYPES, SLIDESHOWS, TRACK_TYPES
 
-    out: dict[str, tuple[int, int]] = {}
+    out = Listing()
 
-    def add(d: Path, prefix: str, types: dict, order: bool = False) -> None:
+    def read(rel: str, look: Callable, nothing):
         try:
-            entries = list(os.scandir(d))
-        except OSError:
-            return
-        for e in entries:
-            try:
-                if not e.is_file():
-                    continue
-                if not ((Path(e.name).suffix.lower() in types and not e.name.startswith(".")) or (order and e.name == ORDER_FILE)):
-                    continue
-                st = e.stat()
-            except OSError:
-                continue
-            out[prefix + e.name] = (st.st_size, st.st_mtime_ns)
+            return look()
+        except FileNotFoundError:
+            return nothing  # (it isn't there)
+        except OSError as e:
+            out.unread[rel] = e.strerror or str(e)
+            return nothing
 
-    add(root / IMAGES, f"{IMAGES}/", PICTURE_TYPES)
-    add(root / MUSIC, f"{MUSIC}/", TRACK_TYPES)
-    try:
-        shows = [e for e in os.scandir(root / SLIDESHOWS) if e.is_dir() and not e.name.startswith(".")]
-    except OSError:
-        shows = []
-    for s in shows:
-        out[f"{SLIDESHOWS}/{s.name}/"] = (-1, 0)
-        add(Path(s.path), f"{SLIDESHOWS}/{s.name}/", PICTURE_TYPES, order=True)
+    def add(prefix: str, types: dict, order: bool = False) -> None:
+        for e in read(prefix, lambda: list(os.scandir(root / prefix)), []):
+            if not ((Path(e.name).suffix.lower() in types and not e.name.startswith(".")) or (order and e.name == ORDER_FILE)):
+                continue
+            st = read(prefix + e.name, lambda e=e: e.stat() if e.is_file() else None, None)
+            if st:
+                out.files[prefix + e.name] = (st.st_size, st.st_mtime_ns)
+
+    add(f"{IMAGES}/", PICTURE_TYPES)
+    add(f"{MUSIC}/", TRACK_TYPES)
+    slideshows = f"{SLIDESHOWS}/"
+    shows = read(slideshows, lambda: [e.name for e in os.scandir(root / SLIDESHOWS) if e.is_dir() and not e.name.startswith(".")], [])
+    for name in shows:
+        out.files[f"{slideshows}{name}/"] = (-1, 0)
+        add(f"{slideshows}{name}/", PICTURE_TYPES, order=True)
     return out
 
 
@@ -161,7 +174,7 @@ def _take_out(root: Path, rel: str) -> None:
 def sync(db: Session | None = None) -> dict:
     """The working copy and the NAS folder brought in step (see the module's notes): {copied_in, copied_out,
     taken_out_here, taken_out_there}. StorageUnavailableError while the NAS folder can't be used; OSError when copying
-    failed part-way (what was copied stays copied, and is remembered)."""
+    failed part-way, or part of a folder couldn't be read (what was copied stays copied, and is remembered)."""
     with _lock:
         _status["copying"] = True
         _wake.clear()
@@ -186,7 +199,8 @@ def _sync() -> dict:
     last: dict[str, list] = state.get("files") or {}
     state["files"] = last
     _make_folders(here, nas)
-    mine, theirs = _files(here), (_files(nas) if nas.is_dir() else {})
+    found_here, found_there = _list(here), (_list(nas) if nas.is_dir() else Listing())
+    mine, theirs = found_here.files, found_there.files
     emptied = not theirs and len(last) >= LOOKS_EMPTIED
     if emptied:
         log.warning("The NAS stream folder %s has none of the %d files it had: nothing is taken out of Farmhand's copy", nas, len(last))
@@ -196,7 +210,10 @@ def _sync() -> dict:
 
     counts = dict.fromkeys(COUNTED.values(), 0)
     # (each slideshow's folder after its files, so one emptied is taken out once its files are)
+    # (what either side couldn't read may be there all the same: left for the next time)
     for rel in sorted(set(mine) | set(theirs) | set(last), key=lambda r: (r.endswith("/"), r)):
+        if found_here.missed(rel) or found_there.missed(rel):
+            continue
         do = decide(mine.get(rel), theirs.get(rel), last.get(rel), nas_emptied=emptied)
         if rel.endswith("/"):
             _do_folder(do, rel, here, nas, last)
@@ -210,15 +227,21 @@ def _sync() -> dict:
         if do in (Do.COPY_OUT, Do.COPY_IN):
             save()  # (after each file: copying that fails part-way is picked up where it stopped)
     # the folders the slideshows had, gone from both sides: forgotten
-    for rel in [r for r in last if r.endswith("/") and not (here / r).is_dir() and not (nas / r).is_dir()]:
+    for rel in [r for r in last if r.endswith("/") and not found_there.missed(r) and not (here / r).is_dir() and not (nas / r).is_dir()]:
         last.pop(rel)
-    state["done"] = True
+    unread = [("Farmhand's copy", *u) for u in found_here.unread.items()] + [("the NAS", *u) for u in found_there.unread.items()]
+    if not unread:
+        state["done"] = True
     save()
     if any(counts.values()):
         from . import media
 
         media.forget(at_once=True)
         log.info("Stream control's folder and the NAS copy brought in step: %s", counts)
+    if unread:  # (once the rest is done; a first copying isn't finished until all of it could be read)
+        where, rel, why = unread[0]
+        more = f", and {len(unread) - 1} more," if len(unread) > 1 else ""
+        raise OSError(f"“{rel.rstrip('/')}” on {where}{more} couldn't be read ({why}). It's left as it was, and tried again in a minute.")
     return counts
 
 

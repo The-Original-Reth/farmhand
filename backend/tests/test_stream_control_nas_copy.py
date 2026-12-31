@@ -4,6 +4,7 @@ the stream folder on the NAS: so the page and the stream plugins never wait on t
 """
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 from pathlib import Path
@@ -226,3 +227,81 @@ def test_copying_that_fails_part_way_is_picked_up_where_it_stopped(api, monkeypa
     assert nas_copy.sync_quietly() is None and nas_copy.ready() is False
     assert nas_copy.sync()["copied_in"] == 2 and nas_copy.ready() is True
     assert copied == ["a.mp3", "b.mp3", "b.mp3", "c.mp3"]
+
+
+def _unreadable(monkeypatch, folder: Path) -> None:
+    """This folder can't be listed, as when a NAS hiccups."""
+    real = os.scandir
+
+    def scandir(path):
+        if Path(path) == folder:
+            raise OSError(errno.EIO, "Input/output error")
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+
+
+def _farm_with_everything(api) -> list[str]:
+    switch(api)
+    files = ["images/logo.png", "music/beat.mp3", "slideshows/Prints/a.png"]
+    for rel in files:
+        (nas() / rel).parent.mkdir(parents=True, exist_ok=True)
+        (nas() / rel).write_bytes(PNG)
+    return files
+
+
+@pytest.mark.parametrize("side", [nas, here])
+@pytest.mark.parametrize("folder", ["images", "music", "slideshows", "slideshows/Prints"])
+def test_a_folder_that_cant_be_read_isnt_taken_as_emptied(api, monkeypatch, side, folder):
+    files = _farm_with_everything(api)
+    nas_copy.sync()
+    (nas() / "images" / "new.png").write_bytes(PNG)
+    with monkeypatch.context() as m:
+        _unreadable(m, side() / folder)
+        assert nas_copy.sync_quietly() is None
+    assert all((root() / rel).is_file() for rel in files for root in (nas, here))
+    assert f"“{folder}” on" in nas_copy.status()["error"] and "Input/output error" in nas_copy.status()["error"]
+    assert (here() / "images" / "new.png").exists() == (folder != "images")  # (the rest is kept in step all the same)
+    nas_copy.sync()  # read again: all in step, and nothing had been forgotten
+    assert nas_copy.status()["error"] is None and (here() / "images" / "new.png").exists()
+    (nas() / "music" / "beat.mp3").unlink()
+    assert nas_copy.sync()["taken_out_here"] == 1  # (one really taken out by hand still goes)
+
+
+def test_a_change_waiting_to_be_copied_is_kept_when_the_nas_folder_cant_be_read(api, monkeypatch):
+    _farm_with_everything(api)
+    nas_copy.sync()
+    (here() / "music" / "beat.mp3").write_bytes(b"a newer one")
+    with monkeypatch.context() as m:
+        _unreadable(m, nas() / "music")
+        nas_copy.sync_quietly()
+    nas_copy.sync()
+    assert (nas() / "music" / "beat.mp3").read_bytes() == (here() / "music" / "beat.mp3").read_bytes() == b"a newer one"
+
+
+def test_a_first_copying_that_couldnt_read_a_folder_isnt_finished(api, monkeypatch):
+    _farm_with_everything(api)
+    with monkeypatch.context() as m:
+        _unreadable(m, nas() / "music")
+        nas_copy.sync_quietly()
+    assert nas_copy.ready() is False  # (still worked from the NAS folder, where all of it is)
+    nas_copy.sync()
+    assert nas_copy.ready() is True and (here() / "music" / "beat.mp3").exists()
+
+
+def test_one_file_that_cant_be_looked_at_is_left_alone(api, monkeypatch):
+    files = _farm_with_everything(api)
+    nas_copy.sync()
+    real = nas_copy._list
+
+    def listing(root):
+        out = real(root)
+        if root == nas():
+            out.files.pop("images/logo.png")
+            out.unread["images/logo.png"] = "Stale file handle"
+        return out
+
+    with monkeypatch.context() as m:
+        m.setattr(nas_copy, "_list", listing)
+        assert nas_copy.sync_quietly() is None
+    assert all((root() / rel).is_file() for rel in files for root in (nas, here))
