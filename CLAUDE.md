@@ -124,7 +124,7 @@ writes the project/model/3MF records beside their files (`project_records`, `lib
 unexpected prefix needs an entry there. Share passwords are never written; printer files do hold the printer's
 Moonraker API key and PrusaLink password (asked for, so a restore connects straight away).
 
-**Frontend**: `src/api.js` is the single HTTP client: it re-exports `src/api/<area>.js` (client, printers, library,
+**Frontend**: `src/api.js` is the single HTTP client: it re-exports `src/api/<area>.js` (client, printers and what's theirs in `printer*.js`, library,
 projects, farmCost, storage, settings, plugins), so components always import from `api.js`. It also normalizes API shapes
 into the shapes the UI components use. The API host comes from the browser's own hostname at runtime (port 4545), and
 `VITE_API_BASE` overrides it. `src/` has one folder per area (models, bundles, printers, power, reports, storage, settings,

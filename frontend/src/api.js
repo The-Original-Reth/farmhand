@@ -3,6 +3,9 @@
 export { API_BASE, CREDENTIALS, checkApi, errorText, onSignInNeeded, timeZone, wantsSignIn } from "./api/client.js"; // the rest of the client is the area files' own
 export * from "./api/access.js";
 export * from "./api/printers.js";
+export * from "./api/printerStatus.js";
+export * from "./api/printerMaintenance.js";
+export * from "./api/printerBackups.js";
 export * from "./api/library.js";
 export * from "./api/projects.js";
 export * from "./api/farmCost.js";
