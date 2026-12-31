@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Archive, Bell, Camera, LineChart, LayoutDashboard, Puzzle, Radio, Slice, Twitch, Video, X, Youtube } from "lucide-react";
+import { version } from "../../package.json";
 import { c, fixed, fs, ui } from "../theme.js";
 import { monoText, uiText } from "../styles.js";
 import { API_BASE } from "../api.js";
@@ -112,7 +113,8 @@ const rank = (p) => (p.id in STREAM_PLUGINS ? STREAM_ORDER.indexOf(p.id) : STREA
 
 const pluginItem = (p) => ({ key: pluginSection(p.id), label: p.page.menu, Icon: STREAM_PLUGINS[p.id] || PLUGIN_ICONS[p.page.icon] || Puzzle });
 
-// The menu down the left: Farmhand's name, a link per section (with how many models and printers there are), a link
+// The menu down the left: Farmhand's name and the release this page is from (package.json's), a link per section
+// (with how many models and printers there are), a link
 // per plugin page in the plugins group below them (`plugins`: the ones switched on with a page; the streaming ones
 // first), and the thanks at the foot. `counts`: section key -> the number shown beside it.
 // On a phone (`phone`) it's a drawer over the page instead: shown while `open`, and closed (onClose) by its ✕, a tap
@@ -143,7 +145,7 @@ export function Sidebar({ current, counts, plugins = [], onOpen, phone = false, 
         overflowY: "auto", // a window too short for all of it scrolls the menu, rather than covering anything
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 24, padding: "0 4px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 4px" }}>
         <Archive size={18} color={c.amber} />
         <span style={{ fontSize: fs(15), fontWeight: 600, letterSpacing: 0.2, color: c.heading, flex: 1 }}>Farmhand</span>
         {phone && (
@@ -155,6 +157,8 @@ export function Sidebar({ current, counts, plugins = [], onOpen, phone = false, 
           </button>
         )}
       </div>
+      {/* under the name, not the icon: 4 + 18 + 8 */}
+      <div data-testid="release" style={monoText(11, c.textMuted, { margin: "2px 0 20px 30px" })}>v{version}</div>
       {SECTIONS.map((s) => (
         <NavItem key={s.key} section={s} current={current} count={counts[s.key]} onOpen={go} />
       ))}

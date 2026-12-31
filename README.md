@@ -157,7 +157,8 @@ the browser. Running it again does no harm.
   appears on GitHub). Then `update.sh` says so and builds that one here instead, as it always used to, which takes a
   few minutes (longer on a Raspberry Pi). Nothing else is needed: the next update downloads again.
 - If you've changed files in `backend/` or `frontend/` yourself, `update.sh` builds both here, so your changes are in.
-- The version in use is the `FARMHAND_TAG` line in the `.env` file in the Farmhand folder, which `update.sh` writes.
+- The release you're on is under Farmhand's name at the top left (`v1.8.1`). The exact version in use is the `FARMHAND_TAG`
+  line in the `.env` file in the Farmhand folder, which `update.sh` writes.
   Older Farmhand images are removed afterwards to save space.
 
 (A Farmhand downloaded before `update.sh` existed needs `sudo git pull` once first.)

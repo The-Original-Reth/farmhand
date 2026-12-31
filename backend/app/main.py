@@ -5,14 +5,15 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
 
 from . import background, change_hooks, storage
 from .access_gate import AccessGate
+from .config import settings
 from .database import SessionLocal, create_schema, engine
 from .notes import NotesConflict, conflict_response
+from .own_page import OwnPageOnly
 from .routers import (
     access, bundles, config_backups, config_settings, farm_cost, moonraker, plugin_api, plugins, printers, projects, prusalink, source_models,
     reports, stats, storage_settings, stream_control,
@@ -41,7 +42,7 @@ app = FastAPI(
         "Catalogs and versions a 3D print farm's files (STL models, the 3MFs sliced from them, G-code, projects) and "
         "talks to its printers (Klipper/Moonraker, Prusa/PrusaLink): print history, power, maintenance, sending prints."
     ),
-    version="1.8.0",
+    version="1.8.1",
 )
 
 # Before the door, so that wraps it: only someone signed in gets as far as sending anything
@@ -50,21 +51,9 @@ app.add_middleware(UploadLimit)
 # Before CORS, so that wraps it: the page can read a "sign in first" too
 app.add_middleware(AccessGate)
 
-# Dev-friendly CORS: the frontend runs on its own port (3636), a different
-# origin from the API (4545), so the browser needs explicit permission.
-# Matching by regex (any host, port 3636) rather than a fixed "localhost"
-# origin, since this is commonly accessed by its LAN IP or hostname (e.g.
-# a Raspberry Pi reached from another machine) rather than literally
-# "localhost". Credentials are allowed for the sign-in cookie. Another website
-# on port 3636 gains nothing by it: the cookie is SameSite=Strict, so the
-# browser only sends it for pages of this same host.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origin_regex=r"https?://.*:3636$",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Which pages a browser lets read the answers: Farmhand's own. (Another page's requests come without the sign-in anyway:
+# its cookie is SameSite=Strict. This is what keeps them out while no password is set.)
+app.add_middleware(OwnPageOnly, also=settings.cors_origins)
 
 change_hooks.install(app)  # what a change made through the API writes to the NAS afterwards
 
@@ -166,7 +155,5 @@ def health():
 
 if __name__ == "__main__":
     import uvicorn
-
-    from .config import settings
 
     uvicorn.run("app.main:app", host=settings.host, port=settings.port, reload=True)

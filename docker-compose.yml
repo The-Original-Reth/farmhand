@@ -56,6 +56,9 @@ services:
       FARMHAND_HOST: 0.0.0.0
       FARMHAND_PORT: 4545
       FARMHAND_FULL_FILE_VERSION_WINDOW: 5
+      # Only for a page opened at another address than port 3636 of this computer (your own web server's, say): put
+      # FARMHAND_CORS_ORIGINS=https://farm.example in the .env file beside this one. Several: with commas between.
+      FARMHAND_CORS_ORIGINS: ${FARMHAND_CORS_ORIGINS:-}
     ports:
       - "4545:4545"
     volumes:

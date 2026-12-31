@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     storage_browse_root: str = ""
     host: str = "0.0.0.0"
     port: int = 4545
+    # Other addresses Farmhand's page may be opened at than port 3636 of the API's own, comma-separated (own_page.py)
+    cors_origins: str = ""
 
     # go2rtc, the video relay that plays RTSP cameras (a Buddy3D's) to the browser: the container beside this one
     go2rtc_url: str = "http://go2rtc:1984"
