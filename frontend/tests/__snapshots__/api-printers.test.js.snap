@@ -1,0 +1,448 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`addMaintenance 1`] = `
+[
+  "POST",
+  "/printers/1/maintenance",
+  {
+    "name": "Belts",
+    "note": "Tighten",
+    "reminder": {
+      "every": 500,
+      "type": "printtime",
+    },
+  },
+]
+`;
+
+exports[`addSubPrinter 1`] = `
+[
+  "POST",
+  "/printers/1/sub-printers",
+  {
+    "name": "0.6",
+  },
+]
+`;
+
+exports[`copySubPrinter 1`] = `
+[
+  "POST",
+  "/printers/1/sub-printers/2/copy",
+  {
+    "name": "0.6 copy",
+  },
+]
+`;
+
+exports[`createPrinter 1`] = `
+[
+  "POST",
+  "/printers",
+  {
+    "camera_address": "rtsp://10.0.6.9/live",
+    "connection_type": "moonraker",
+    "kind": null,
+    "moonraker_url": "http://10.0.6.9:7125",
+    "name": "New",
+    "wired_ip": "10.0.6.9",
+    "wireless_ip": null,
+  },
+]
+`;
+
+exports[`deleteConfigBackup 1`] = `
+[
+  "DELETE",
+  "/printers/1/config-backups/7?confirm=true",
+]
+`;
+
+exports[`deleteMaintenance 1`] = `
+[
+  "DELETE",
+  "/printers/1/maintenance/a%2Fb?confirm=true",
+]
+`;
+
+exports[`deletePrinter 1`] = `
+[
+  "DELETE",
+  "/printers/1?confirm=true",
+]
+`;
+
+exports[`deleteSubPrinter 1`] = `
+[
+  "DELETE",
+  "/printers/1/sub-printers/2?confirm=true",
+]
+`;
+
+exports[`discoverPrinters 1`] = `
+[
+  "GET",
+  "/printers/discover?cidr=10.0.6.0%2F24",
+]
+`;
+
+exports[`getConfigBackup 1`] = `
+[
+  "GET",
+  "/printers/1/config-backups/7",
+]
+`;
+
+exports[`getConfigBackupDiff 1`] = `
+[
+  "GET",
+  "/printers/1/config-backups/7/diff?path=config%2Fa%20b.cfg",
+]
+`;
+
+exports[`getConfigBackupFile 1`] = `
+[
+  "GET",
+  "/printers/1/config-backups/7/file?path=config%2Fa%20b.cfg",
+]
+`;
+
+exports[`getConfigBackupRestorePreview 1`] = `
+[
+  "GET",
+  "/printers/1/config-backups/7/restore-preview",
+]
+`;
+
+exports[`getConfigBackups 1`] = `
+[
+  "GET",
+  "/printers/1/config-backups",
+]
+`;
+
+exports[`getDiscoverRange 1`] = `
+[
+  "GET",
+  "/printers/discover/range",
+]
+`;
+
+exports[`getEnergy 1`] = `
+[
+  "GET",
+  "/printers/1/energy?tz=here",
+]
+`;
+
+exports[`getMaintenance 1`] = `
+[
+  "GET",
+  "/printers/1/maintenance",
+]
+`;
+
+exports[`getMoonrakerStatus 1`] = `
+[
+  "GET",
+  "/printers/1/moonraker",
+]
+`;
+
+exports[`getPrintJobs 1`] = `
+[
+  "GET",
+  "/printers/1/print-jobs?limit=10&offset=20&status=completed&q=frog&tz=here",
+]
+`;
+
+exports[`getPrintProgress 1`] = `
+[
+  "GET",
+  "/printers/1/progress",
+]
+`;
+
+exports[`getPrintStats 1`] = `
+[
+  "GET",
+  "/printers/1/print-stats",
+]
+`;
+
+exports[`getPrinters 1`] = `
+[
+  "GET",
+  "/printers",
+]
+`;
+
+exports[`getPrusaLinkPassword 1`] = `
+[
+  "GET",
+  "/printers/5/prusalink/password",
+]
+`;
+
+exports[`getPrusaLinkStatus 1`] = `
+[
+  "GET",
+  "/printers/5/prusalink",
+]
+`;
+
+exports[`getSshKey 1`] = `
+[
+  "GET",
+  "/printers/config-backups/ssh-key",
+]
+`;
+
+exports[`getStatusReporters 1`] = `
+[
+  "GET",
+  "/printers/status-reporters",
+]
+`;
+
+exports[`getSubPrinterParts 1`] = `
+[
+  "GET",
+  "/printers/1/sub-printers/2/parts",
+]
+`;
+
+exports[`getSubPrinterSettingsCopy 1`] = `
+[
+  "GET",
+  "/printers/1/sub-printers/2/settings-copy",
+]
+`;
+
+exports[`getWebcams 1`] = `
+[
+  "GET",
+  "/printers/1/webcams",
+]
+`;
+
+exports[`makePrinterProfile 1`] = `
+[
+  "POST",
+  "/printers/6/as-profile-of/1?confirm=true",
+]
+`;
+
+exports[`performMaintenance 1`] = `
+[
+  "POST",
+  "/printers/1/maintenance/a%2Fb/done",
+  {
+    "note": "Done",
+  },
+]
+`;
+
+exports[`previewPrinterProfile 1`] = `
+[
+  "GET",
+  "/printers/6/as-profile-of/1",
+]
+`;
+
+exports[`renameSubPrinter 1`] = `
+[
+  "PATCH",
+  "/printers/1/sub-printers/2",
+  {
+    "name": "0.8",
+  },
+]
+`;
+
+exports[`restoreConfigBackup 1`] = `
+[
+  "POST",
+  "/printers/1/config-backups/7/restore-all",
+]
+`;
+
+exports[`restoreConfigBackupDatabase 1`] = `
+[
+  "POST",
+  "/printers/1/config-backups/7/restore-database",
+]
+`;
+
+exports[`restoreConfigBackupFile 1`] = `
+[
+  "POST",
+  "/printers/1/config-backups/7/restore",
+  {
+    "path": "config/a b.cfg",
+  },
+]
+`;
+
+exports[`savePrinterNotes 1`] = `
+[
+  "PUT",
+  "/printers/1/notes",
+  {
+    "base_revision": 3,
+    "notes": "Oiled",
+  },
+]
+`;
+
+exports[`saveServiceNotes 1`] = `
+[
+  "PUT",
+  "/printers/1/service/notes",
+  {
+    "base_revision": 3,
+    "notes": "Oiled",
+  },
+]
+`;
+
+exports[`saveSubPrinterParts 1`] = `
+[
+  "PUT",
+  "/printers/1/sub-printers/2/parts?confirm=true",
+  [
+    {
+      "id": 4,
+      "in_name": true,
+      "installed_on": null,
+      "make": null,
+      "model": null,
+      "note": null,
+      "part": "Hotend",
+    },
+    {
+      "id": null,
+      "in_name": false,
+      "installed_on": "2026-08-14",
+      "make": "E3D",
+      "model": null,
+      "note": null,
+      "part": "Nozzle",
+    },
+  ],
+]
+`;
+
+exports[`sendPrint 1`] = `
+[
+  "POST",
+  "/printers/5/prusalink/print",
+  [
+    "file",
+  ],
+]
+`;
+
+exports[`serviceDone 1`] = `
+[
+  "POST",
+  "/printers/1/service/done",
+  {
+    "note": "Greased",
+  },
+]
+`;
+
+exports[`setConfigBackupLocation 1`] = `
+[
+  "PUT",
+  "/printers/config-backups/location",
+  {
+    "path": "/backups",
+  },
+]
+`;
+
+exports[`setConfigBackupSchedule 1`] = `
+[
+  "PUT",
+  "/printers/config-backups/schedule",
+  {
+    "every_days": 7,
+  },
+]
+`;
+
+exports[`setDefaultSubPrinter 1`] = `
+[
+  "PUT",
+  "/printers/1/default-sub-printer",
+  {
+    "sub_printer_id": 2,
+  },
+]
+`;
+
+exports[`setServiceEnabled 1`] = `
+[
+  "PATCH",
+  "/printers/1/service",
+  {
+    "enabled": false,
+  },
+]
+`;
+
+exports[`syncPrinterHistory 1`] = `
+[
+  "POST",
+  "/printers/1/moonraker/sync",
+]
+`;
+
+exports[`takeConfigBackup 1`] = `
+[
+  "POST",
+  "/printers/1/config-backups",
+]
+`;
+
+exports[`testSsh 1`] = `
+[
+  "POST",
+  "/printers/1/ssh/test",
+]
+`;
+
+exports[`updateMaintenance 1`] = `
+[
+  "PUT",
+  "/printers/1/maintenance/a%2Fb",
+  {
+    "name": "Belts",
+    "note": "Tighten",
+    "reminder": {
+      "every": 500,
+      "type": "printtime",
+    },
+  },
+]
+`;
+
+exports[`updatePrinter 1`] = `
+[
+  "PATCH",
+  "/printers/1",
+  {
+    "camera_address": null,
+    "camera_network": "",
+    "decommissioned": true,
+    "kind": null,
+    "moonraker_url": null,
+    "name": "New name",
+    "status_from": "",
+    "wired_ip": null,
+    "wireless_ip": null,
+  },
+]
+`;

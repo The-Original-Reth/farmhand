@@ -21,7 +21,8 @@ cd backend && uvicorn app.main:app --reload --port 4545                # API wit
 
 cd frontend && npm run mock               # real UI on a fake in-memory backend, :3637, no Docker/API
 cd frontend && VITE_API_BASE=http://localhost:4545 npm run dev   # UI against a local API
-cd frontend && npm run build              # the only frontend "test"; there is no linter or unit test suite
+cd frontend && npm test                   # frontend tests: the real page on the mock backend, in jsdom (tests/); `-- -u` updates snapshots
+cd frontend && npm run build              # builds it; there is no linter
 cd frontend && npm run check:themes       # WCAG AA contrast check of every palette in src/palettes.js
 cd frontend && npm run check:mock         # the mock answers every real route (mock/api-routes.json)
 cd backend && python -m app.api_routes    # after adding/changing a route: rewrite mock/api-routes.json
