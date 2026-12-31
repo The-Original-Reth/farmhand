@@ -18,7 +18,7 @@ laid out, and the tests.
 
 ```bash
 cd backend && pip install -r requirements.txt && python -m pytest -q
-cd frontend && npm run build && npm run check:mock && npm run check:themes
+cd frontend && npm test && npm run build && npm run check:mock && npm run check:themes
 ```
 
 GitHub runs the same checks, and the plugins' own tests, on every pull request.
