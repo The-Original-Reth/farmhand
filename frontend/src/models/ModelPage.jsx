@@ -17,6 +17,7 @@ import { AddModelFileForm, DeleteModelButton } from "./modelActions.jsx";
 import { nameCollator } from "../lib/order.js";
 import { NotesSection } from "../notes/NotesSection.jsx";
 import { plural } from "../lib/format.js";
+import { modelKind, SendButton } from "../plugins/sendFiles.jsx";
 
 // One model's page: its model file and versions, its notes, and its 3MF files by printer. The open upload dialog and
 // which 3MF files are unfolded are kept by ModelsSection.
@@ -58,6 +59,7 @@ export function ModelPage({ modelId, setPath, uploadModal, setUploadModal, expan
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", columnGap: 12, flexWrap: "wrap", marginBottom: 10 }}>
           <SectionLabel>Model file</SectionLabel>
           <div style={buttonRow()}>
+            {hasFile && <SendButton testId="model-send" fileRef={`model:${model.id}`} kind={modelKind(model)} style={{ marginBottom: 10 }} />}
             {hasFile && (
               <button
                 data-testid="stl-new-version"
