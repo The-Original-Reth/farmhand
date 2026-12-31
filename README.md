@@ -1541,7 +1541,8 @@ backend at all, use mockup mode (above).
   Docker image (Linux). Printers are tested against stand-ins for Moonraker and PrusaLink
   (`tests/fake_moonraker.py`, `tests/fake_prusalink.py`). `ruff check .` (`pip install ruff`) looks for plain mistakes,
   such as a name that doesn't exist.
-- **Frontend:** `npm run build` builds it; `npm run check:themes` checks every colour scheme's contrast;
+- **Frontend:** `npm test` opens every page on the mockup's sample farm and checks what it shows, and what the page
+  sends to the API; `npm run build` builds it; `npm run check:themes` checks every colour scheme's contrast;
   `npm run check:mock` checks the mockup answers every route of the real API.
 - **On GitHub:** every pull request, and every push to `main`, runs both of the above on Linux
   (`.github/workflows/tests.yml`): **Backend tests** (all of them, the Linux-only ones included) and **Frontend

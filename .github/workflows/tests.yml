@@ -86,6 +86,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+      - run: npm test
       - run: npm run check:mock
       - run: npm run check:themes
       # the web server takes its settings (its Dockerfile's nginx)
