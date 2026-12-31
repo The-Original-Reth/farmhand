@@ -8,6 +8,7 @@ import { Upload3mfForm } from "../bundles/Upload3mfForm.jsx";
 import { UploadGcodeForm } from "../bundles/UploadGcodeForm.jsx";
 import { Modal } from "../components/common/dialogs.jsx";
 import { SearchBox } from "../components/common/fields.jsx";
+import { useRowKeys } from "../hooks/useRowKeys.js";
 import { useElementWidth } from "../hooks/useElementWidth.js";
 import { matchModel, searchWords } from "../lib/search.jsx";
 import { ModelListRow } from "./ModelListRow.jsx";
@@ -108,11 +109,22 @@ export function ModelList({ query, setQuery, uploadModal, setUploadModal, sort, 
   const columns = listWidth >= TWO_COLUMNS_WIDTH ? 2 : 1;
   const rowWidth = listWidth / columns;
   const lastRow = Math.floor((sorted.length - 1) / columns);
+  const listKeys = useRowKeys(columns);
   const chooseSort = onSortChange; // kept with the other settings, so every browser shows the same order
   const control = fieldBox();
 
   return (
-    <div ref={listRef}>
+    <div
+      ref={listRef}
+      onKeyDown={(e) => {
+        // down from the search box goes into the list
+        if (e.key !== "ArrowDown" || e.target !== searchRef.current) return;
+        const first = listKeys.ref.current?.querySelector("[data-row]");
+        if (!first) return;
+        e.preventDefault();
+        first.focus();
+      }}
+    >
       <SearchBox
         value={query}
         onChange={setQuery}
@@ -191,6 +203,7 @@ export function ModelList({ query, setQuery, uploadModal, setUploadModal, sort, 
         </div>
       ) : (
         <div
+          {...listKeys}
           data-testid="model-list"
           style={{
             display: "grid",

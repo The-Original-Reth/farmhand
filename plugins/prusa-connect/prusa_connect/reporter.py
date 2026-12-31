@@ -110,7 +110,7 @@ class Reporter:
         # its page on Prusa Connect (the printer's own, once linked): Farmhand's "Open in Prusa Connect"
         link = (f"{address}/printers/{quote(device_id, safe='')}" if device_id else f"{address}/") if address else None
         if not device_id:
-            sent = report(None, link, f"Not linked to a printer on Prusa Connect yet: choose which one it is on the Prusa Connect plugin's page.")
+            sent = report(None, link, "Not linked to a printer on Prusa Connect yet: choose which one it is on the Prusa Connect plugin's page.")
         elif not asked:
             sent = report(None, link, connect_error or "The Prusa Connect plugin isn't paired with Prusa Connect yet.")
         elif device_id not in by_id:

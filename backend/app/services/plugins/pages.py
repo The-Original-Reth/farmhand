@@ -10,6 +10,7 @@ Websockets aren't passed on (docs/plugins.md says to use server-sent events or a
 from __future__ import annotations
 
 import html
+import re
 from pathlib import Path
 
 import httpx
@@ -17,6 +18,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
+from .. import access
 from . import remote
 
 SCRIPT = Path(__file__).with_name("farmhand-plugin.js")  # served at /plugins/farmhand-plugin.js
@@ -39,6 +41,11 @@ async def forward(request: Request, plugin_id: str, address: str, path: str, col
     prefix = prefix_of(plugin_id)
     url = f"{address}/{path}" + (f"?{request.url.query}" if request.url.query else "")
     headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP}
+    # the browser's sign-in to Farmhand is not the plugin's to have (nor to set)
+    if "cookie" in headers:
+        headers["cookie"] = "; ".join(c for c in re.split(r";\s*", headers["cookie"]) if not _is_sign_in(c))
+        if not headers["cookie"]:
+            del headers["cookie"]
     headers["X-Forwarded-Prefix"] = prefix
     headers["X-Forwarded-Host"] = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
     if request.client:
@@ -54,7 +61,8 @@ async def forward(request: Request, plugin_id: str, address: str, path: str, col
         await client.aclose()
         return message_page(colors, "This plugin isn't running", remote.unreachable(address, e), 502)
 
-    out_headers = [(k, v) for k, v in answer.headers.multi_items() if k.lower() not in HOP_BY_HOP]
+    out_headers = [(k, v) for k, v in answer.headers.multi_items() if k.lower() not in HOP_BY_HOP
+                   and not (k.lower() == "set-cookie" and _is_sign_in(v))]
     out_headers = [(k, _moved(v, address, prefix) if k.lower() == "location" else v) for k, v in out_headers]
 
     async def close():
@@ -66,6 +74,10 @@ async def forward(request: Request, plugin_id: str, address: str, path: str, col
     response = StreamingResponse(chunks, status_code=answer.status_code, background=BackgroundTask(close))
     response.raw_headers = [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in out_headers]
     return response
+
+
+def _is_sign_in(cookie: str) -> bool:
+    return cookie.partition("=")[0].strip().lower() == access.COOKIE
 
 
 async def _once(content: bytes):

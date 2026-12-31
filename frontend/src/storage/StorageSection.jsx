@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { c, fs, mono, ui } from "../theme.js";
 import { errorText, getConfig, getShares, getStorageSettings, migrateStorage, saveStorageSettings, setConfigBackupLocation, setFarmCostLocation } from "../api.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 import { uiText } from "../styles.js";
 
 import { ConfirmDialog } from "../components/common/dialogs.jsx";
 import { plural } from "../lib/format.js";
 import { FolderPicker } from "./FolderPicker.jsx";
 import { useSettingsCopy } from "./useSettingsCopy.jsx";
+import { PasswordCard } from "../access/PasswordCard.jsx";
 import { SaveLocationCard } from "./SaveLocationCard.jsx";
 import { PluginSettings, SettingsHeading } from "../plugins/PluginSettings.jsx";
 
@@ -75,12 +77,13 @@ export function StorageSection({ onSettingsRestored, plugins = [], onOpenPluginP
   useEffect(() => {
     Promise.all([getStorageSettings(), getShares(), getConfig().catch(() => null)])
       .then(([storageInfo, sharesData, config]) => {
+        setError(null);
         setInfo(storageInfo);
         setSharesInfo(sharesData);
         setConfigInfo(config ? config.location : null);
       })
       .catch((e) => setError(errorText(e)));
-  }, []);
+  }, [useTryAgain(!!error)]);
 
   // Shares and the storage locations affect each other (a share's files, what's "ready"), so refresh both
   const reloadAll = async () => {
@@ -126,6 +129,7 @@ export function StorageSection({ onSettingsRestored, plugins = [], onOpenPluginP
           {slow}
         </div>
       )}
+      <PasswordCard />
       {/* The save location: one place on the NAS for everything, then Save all and Load all settings */}
       <SaveLocationCard
         shares={sharesInfo.shares}

@@ -9,6 +9,7 @@ import {
   performMaintenance,
   updateMaintenance,
 } from "../api.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 import { foldHeading, headerButton, monoText, panelBox, uiText } from "../styles.js";
 import { ConfirmDialog, Modal } from "../components/common/dialogs.jsx";
 import { Badge, SectionToggle, TrashButton } from "../components/common/ui.jsx";
@@ -119,7 +120,7 @@ export function MaintenanceSection({ printer, reachable, open: unfolded = true, 
     setError(null);
     setShowDone(false);
     if (reachable) load();
-  }, [printer.id, reachable]);
+  }, [printer.id, reachable, useTryAgain(!!error)]);
 
   const entries = data?.entries || [];
   const order = { due: 0, ok: 1, no_reminder: 2 };

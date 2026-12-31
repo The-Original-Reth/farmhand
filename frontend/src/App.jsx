@@ -3,12 +3,14 @@ import { Menu } from "lucide-react";
 import { usePhone } from "./hooks/useMediaQuery.js";
 import { c, fixed, fs, ui } from "./theme.js";
 import { monoText } from "./styles.js";
-import { API_BASE, errorText } from "./api.js";
+import { errorText } from "./api.js";
 import { DataProvider, useData } from "./data.jsx";
 
+import { AccessGate } from "./access/AccessGate.jsx";
 import { CompareTray } from "./compare/CompareTray.jsx";
 import { DiffView } from "./compare/DiffView.jsx";
 import { Modal } from "./components/common/dialogs.jsx";
+import { back } from "./lib/connection.js";
 import { ModelsSection } from "./models/ModelsSection.jsx";
 import { ProjectsSection } from "./projects/ProjectsSection.jsx";
 import { PrintersSection } from "./printers/PrintersSection.jsx";
@@ -16,6 +18,7 @@ import { MaintenanceBanner } from "./printers/MaintenanceBanner.jsx";
 import { PowerSection } from "./power/PowerSection.jsx";
 import { FarmCostSection } from "./farmcost/FarmCostSection.jsx";
 import { StatsSection } from "./stats/StatsSection.jsx";
+import { ReportsSection } from "./reports/ReportsSection.jsx";
 import { EnergyPricesContext } from "./lib/energyPrice.js";
 import { OpenPrinterUiContext } from "./printers/webUi.js";
 import { MonitorSection } from "./monitor/MonitorSection.jsx";
@@ -28,7 +31,7 @@ import { SendFilesContext, sendPath } from "./plugins/sendFiles.jsx";
 import { StreamControlSection } from "./streamControl/StreamControlSection.jsx";
 
 const STREAM_CONTROL = "stream-control"; // the plugin built into Farmhand: its page is Farmhand's own, not a plugin's iframe
-import { AppearancePage, Crumb, FullPageMessage, LoadingPage } from "./shell/pages.jsx";
+import { AppearancePage, Crumb, FullPageMessage, LoadingPage, ReconnectingBar, ReconnectingPage } from "./shell/pages.jsx";
 import { Sidebar } from "./shell/Sidebar.jsx";
 import { useCompare } from "./shell/useCompare.js";
 import { PLUGIN_SECTION, pluginSection, useNavigation } from "./shell/useNavigation.js";
@@ -94,6 +97,8 @@ function SectionPage({ section, nav, compare, settings, plugins, pluginTarget })
       return <FarmCostSection order={farmCost.order} onOrder={farmCost.changeOrder} />;
     case "stats":
       return <StatsSection />;
+    case "reports":
+      return <ReportsSection />;
     case "power":
       return <PowerSection prices={energy.prices} onEnergyPrice={energy.changePrice} onMonthPrice={energy.changeMonthPrice} saveState={saveState} />;
     case "monitor":
@@ -125,8 +130,12 @@ function SectionPage({ section, nav, compare, settings, plugins, pluginTarget })
   }
 }
 
-function FarmhandApp() {
-  const { printers, sourceModels, bundles, projects, bundleTitle, versionIndex, loading, error, refresh, refreshPrinters } = useData();
+function FarmhandApp({ signIns }) {
+  const { printers, sourceModels, bundles, projects, bundleTitle, versionIndex, ready, problem, refresh, refreshPrinters } = useData();
+  // Signed in again: what had failed for want of it is read now (the lists' own refresh tells the pages by itself)
+  React.useEffect(() => {
+    if (signIns) problem ? refresh() : back();
+  }, [signIns]);
   // Held HERE (not in a provider above) so that a change of look re-renders everything below
   const settings = useSavedSettings();
   const plugins = usePlugins(); // for the menu's plugin pages and the Plugins page
@@ -163,15 +172,7 @@ function FarmhandApp() {
   const [menuOpen, setMenuOpen] = React.useState(false);
   const gap = phone ? 12 : 24; // the space around a page
 
-  if (loading) return <LoadingPage />;
-  if (error) {
-    return (
-      <FullPageMessage action="Retry" onAction={refresh}>
-        <div>Couldn't reach the API: {error}</div>
-        <div style={{ color: c.textFaint, fontSize: fs(13) }}>Checked {API_BASE} — is the backend running?</div>
-      </FullPageMessage>
-    );
-  }
+  if (!ready) return problem ? <ReconnectingPage problem={problem} onRetry={refresh} /> : <LoadingPage />;
 
   return (
     <EnergyPricesContext.Provider value={settings.energy.prices}>
@@ -203,6 +204,7 @@ function FarmhandApp() {
 
       {/* Main */}
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+        {problem && <ReconnectingBar problem={problem} onRetry={refresh} />}
         <div
           style={{
             padding: phone ? "10px 12px" : "16px 24px",
@@ -301,9 +303,13 @@ class ErrorBoundary extends React.Component {
 export default function App() {
   return (
     <ErrorBoundary>
-      <DataProvider>
-        <FarmhandApp />
-      </DataProvider>
+      <AccessGate>
+        {({ signIns }) => (
+          <DataProvider>
+            <FarmhandApp signIns={signIns} />
+          </DataProvider>
+        )}
+      </AccessGate>
     </ErrorBoundary>
   );
 }

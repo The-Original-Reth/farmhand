@@ -373,5 +373,5 @@ def upload_bom(
 ):
     """Many parts at once from a BOM. Every row is checked first: 422 names each one that's wrong, and nothing changes."""
     with answer_errors():
-        project, added = project_parts.upload_bom(db, project_id, file.file.read(), replace)
+        project, added = project_parts.upload_bom(db, project_id, file.file.read(project_parts.MAX_BOM_BYTES + 1), replace)
         return {"project": out(project), "added": added}

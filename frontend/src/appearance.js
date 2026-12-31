@@ -61,5 +61,12 @@ export function applyAppearance(appearance) {
     document.documentElement.style.background = c.bg;
     document.body.style.background = c.bg;
     document.body.style.color = c.textPrimary;
+    // what styles.css draws with: the focus ring, a row pointed at, and a button's hover (brighter on a dark scheme,
+    // darker on a light one, so its words only get easier to read)
+    const vars = {
+      "--fh-focus": c.amber, "--fh-row-hover": c.panelHover,
+      "--fh-hover-brightness": mode === "light" ? 0.94 : 1.12, "--fh-active-brightness": mode === "light" ? 0.88 : 0.92,
+    };
+    for (const [name, value] of Object.entries(vars)) document.documentElement.style.setProperty(name, value);
   }
 }

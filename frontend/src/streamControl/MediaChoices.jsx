@@ -194,7 +194,7 @@ function NameRow({ testid, saveTestid, saveLabel, placeholder, value, onValue, o
     <div style={row}>
       <input
         data-testid={testid} autoFocus value={value} maxLength={100} placeholder={placeholder} onChange={(e) => onValue(e.target.value)}
-        onFocus={selectAll ? (e) => e.target.select() : undefined} onKeyDown={(e) => (e.key === "Enter" ? onSave() : e.key === "Escape" && onCancel())}
+        onFocus={selectAll ? (e) => e.target.select() : undefined} onKeyDown={(e) => (e.key === "Enter" ? onSave() : e.key === "Escape" && (e.preventDefault(), onCancel()))}
         style={{ ...box(), width: 200 }}
       />
       <button type="button" data-testid={saveTestid} onClick={onSave} disabled={off || !value.trim()} style={headerButton()}>

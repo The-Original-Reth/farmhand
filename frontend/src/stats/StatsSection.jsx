@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { c } from "../theme.js";
 import { errorText, getStats } from "../api.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 import { monoText, panelBox, uiText } from "../styles.js";
 import { SectionLabel, StatTile } from "../components/common/ui.jsx";
 import { approx, fmtGrams, fmtMetres, plural } from "../lib/format.js";
@@ -81,7 +82,7 @@ function PrinterTable({ printers, selected }) {
 const RANK_COLS = "28px minmax(140px, 1fr) 50px 64px 64px 72px 70px 80px";
 
 // The most printed models or projects
-function RankTable({ testId, first, rows, none }) {
+export function RankTable({ testId, first, rows, none }) {
   return (
     <div data-testid={testId} style={panelBox({ overflowX: "auto" })}>
       <div style={{ minWidth: 640 }}>
@@ -115,7 +116,7 @@ function RankTable({ testId, first, rows, none }) {
 }
 
 // What isn't known, said plainly under a figure or table (nothing when everything is)
-function Gaps({ testId, items }) {
+export function Gaps({ testId, items }) {
   const shown = items.filter(Boolean);
   if (!shown.length) return null;
   return (
@@ -135,6 +136,7 @@ export function StatsSection() {
   const [hovered, setHovered] = useState(null);
   const [stats, setStats] = useState(null);
   const [error, setError] = useState(null);
+  const again = useTryAgain(!!error);
 
   useEffect(() => {
     let live = true;
@@ -145,7 +147,7 @@ export function StatsSection() {
     return () => {
       live = false;
     };
-  }, [by, picked]);
+  }, [by, picked, again]);
 
   if (error) return <div style={uiText(13, c.amber)}>Couldn't load the statistics: {error}</div>;
   if (!stats) return <div style={uiText(13, c.textFaint)}>Adding up the print histories…</div>;

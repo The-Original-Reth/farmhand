@@ -189,5 +189,5 @@ export function costsRoutes(ctx) {
       months: energyBy(p, monthOf),
     };
   });
-  return { stemOf, keyOf, baseOf, firstNumber, priced, filamentCost, kwhPrice, prices, monthOf, dayOf, energyBy, jobOut, FARM_COST_DEFAULT, farmCostLocation };
+  return { stemOf, keyOf, baseOf, firstNumber, priced, filamentCost, kwhPrice, prices, monthOf, dayOf, energyBy, filamentBy, jobOut, FARM_COST_DEFAULT, farmCostLocation };
 }

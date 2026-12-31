@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { errorText, getConfig, saveConfig, saveConfigOnExit } from "../api.js";
+import { errorText, getConfig, saveConfig, saveConfigOnExit, wantsSignIn } from "../api.js";
 import { applyAppearance, loadAppearance, normalizeAppearance, saveAppearance } from "../appearance.js";
 import { thisMonth, withNewAverage } from "../lib/energyPrice.js";
+import { onBack, retryDelay } from "../lib/connection.js";
 import { readStored, writeStored } from "../lib/storage.js";
 import { loadModelSort, normalizeModelSort, saveModelSort } from "../models/modelSort.js";
 import { DEFAULT_PRINTER_SORT, loadPrinterSort, normalizePrinterSort, savePrinterSort } from "../printers/printerSort.js";
@@ -102,27 +103,50 @@ export function useSavedSettings() {
       .catch(() => {
         /* the server isn't answering: carry on with what this browser remembers */
       });
+  // The server's settings when the page opens. Until it answers, carry on with what this browser remembers and keep trying.
   useEffect(() => {
-    const pending = readStored(PENDING_CONFIG_KEY);
-    if (pending && Object.keys(pending).length) {
+    let live = true;
+    let timer = null;
+    let signingIn = false; // the server wants the password first
+    const start = async (failures) => {
       // changes made here that never reached the server: send them first, then show what the server now holds
-      saveConfig(pending)
-        .then((r) => {
+      const pending = readStored(PENDING_CONFIG_KEY);
+      const unsent = pending && Object.keys(pending).length > 0;
+      const waiting = pendingSave.current; // (part of `pending`, when a change was made since the page opened)
+      try {
+        const { config } = await (unsent ? saveConfig(pending) : getConfig());
+        if (!live) return;
+        if (pendingSave.current !== waiting) return start(0); // changed again meanwhile: that goes up first
+        if (unsent) {
+          clearTimeout(saveTimer.current);
+          pendingSave.current = {};
           rememberPending(null);
-          adoptServerConfig(r.config);
-        })
-        .catch(() => {
-          /* still can't reach it: keep them for next time and carry on with what this browser remembers */
-        });
-    } else {
-      loadServerConfig();
-    }
+          setSaveState({ phase: "idle" });
+        }
+        adoptServerConfig(config);
+      } catch (e) {
+        signingIn = wantsSignIn(e);
+        if (e.status >= 400 && e.status < 500) return; // it won't take them: asking again wouldn't change that
+        if (live) timer = setTimeout(() => start(failures + 1), retryDelay(failures));
+      }
+    };
+    start(0);
+    const stopListening = onBack(() => {
+      if (!signingIn) return;
+      signingIn = false;
+      start(0);
+    });
     // closing or leaving the page within the short wait below must not lose the last change
     const onHide = () => {
       if (Object.keys(pendingSave.current).length) saveConfigOnExit(pendingSave.current);
     };
     window.addEventListener("pagehide", onHide);
-    return () => window.removeEventListener("pagehide", onHide);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      stopListening();
+      window.removeEventListener("pagehide", onHide);
+    };
   }, []);
 
   const flushSave = async () => {

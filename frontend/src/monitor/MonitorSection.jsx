@@ -46,7 +46,7 @@ export function MonitorSection({ order = [], hidden = [], onSave, maxZoom = 4, o
 
   useEffect(() => {
     if (!big) return;
-    const close = (e) => e.key === "Escape" && setBig(null);
+    const close = (e) => e.key === "Escape" && !e.defaultPrevented && setBig(null);
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [big]);

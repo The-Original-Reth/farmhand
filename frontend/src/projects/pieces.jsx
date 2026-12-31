@@ -152,7 +152,7 @@ export function PickDialog({ title, width = 560, noun, searchPlaceholder, items,
           <div style={{ padding: 16, ...uiText(13, c.textFaint) }}>{items.length === 0 ? allTaken : `No ${noun} match.`}</div>
         ) : (
           shown.map((x) => (
-            <Row key={x.id} hoverable={false}>
+            <Row key={x.id}>
               {x.Icon ? <x.Icon size={15} color={c.textFaint} /> : <Thumb src={x.thumb} size={36} plateGrid={x.plateGrid} background={x.plateGrid ? undefined : fixed.preview} placeholderIcon />}
               <div style={{ flex: 1, minWidth: 0, marginLeft: x.Icon ? 10 : 12 }}>
                 <div style={x.mono ? monoText(12, c.textPrimary, { overflowWrap: "anywhere" }) : uiText(13, c.textPrimary, { overflowWrap: "anywhere" })}>{x.name}</div>

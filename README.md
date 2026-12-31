@@ -16,7 +16,8 @@ the ☰ button at the top left, and the printer list, each printer's page and Mo
   Raspberry Pi OS), or any PC running Ubuntu or Debian, is plenty.
 - **Docker** with its **Compose** plugin, and **git**. Step 1 installs them if you don't have them.
 - **Free network ports** on that computer: **3636** (the web page), **4545** (the server the page talks to) and
-  **2727** (the database, only for looking at it yourself). The browser has to be able to reach the first two.
+  **2727** (the database, only for looking at it yourself, and only from that computer). The browser has to be able to
+  reach the first two.
 
 Farmhand is made of four parts, each in its own Docker container, which are always started together:
 
@@ -111,8 +112,8 @@ The first things to do, in this order. Everything is done in the web page; there
    **Load all settings** (see "Where settings and records are kept"). If farmhand-configs already holds saved
    settings when you set the save location, Farmhand asks whether to load them or replace them.
 
-   The card's own **Advanced** has the network share's settings: whether it's connected (and why not), **Reconnect**,
-   the domain or workgroup, and the SMB or NFS version. Under **Use this location** each folder is listed as people
+   When the share isn't connected, the card says why at the top, with a **Reconnect** button. The card's own
+   **Advanced** has the network share's settings: whether it's connected (and why not), **Reconnect**, the domain or workgroup, and the SMB or NFS version. Under **Use this location** each folder is listed as people
    reach it on the network (`\\server\share\folder`, ready to paste into File Explorer; point at it for the path inside
    Farmhand's container), with its own **Change…**, for a farm that keeps one of them somewhere else.
 3. **Printers › Add printer**, for each printer: its name, its IP, and how Farmhand reaches it:
@@ -136,6 +137,7 @@ The first things to do, in this order. Everything is done in the web page; there
 5. **Models**: upload STL models and 3MF files, or copy them onto the NAS and use **Scan STL folder**.
 6. **Monitor**: every printer's camera on one screen. Klipper printers' cameras appear by themselves, as set up
    in Mainsail.
+7. **Settings › Password**: until you set one, anyone on your network can open Farmhand (see "The password").
 
 ## Updating
 
@@ -203,8 +205,11 @@ sudo docker compose down -v
   sudo docker compose logs --tail 50 go2rtc
   ```
 
-- **The page loads but stays empty, or says it can't reach the server:** the browser has to reach port 4545 on
+- **"Reconnecting to Farmhand…" at the top:** the API didn't answer (it's restarting during an update, say). What was
+  loaded stays on screen, the page keeps trying by itself, and what couldn't be read is read once it's back.
+- **The page says it can't reach Farmhand's API, and stays that way:** the browser has to reach port 4545 on
   the same computer as well as 3636. Check a firewall isn't blocking it.
+- **You've forgotten Farmhand's password:** see "The password".
 - **A printer says it can't be reached:** its IP, and that the computer running Farmhand can reach it. A Klipper
   printer that answers but refuses needs its Moonraker API key, or Farmhand added to `trusted_clients`.
 - **A camera doesn't show on Monitor:** under the cameras, *No camera* lists the printers without one; point at
@@ -225,6 +230,7 @@ sudo docker compose down -v
   its size and how much is left, and with several files which one of how many and how far along all of them are.
   **Cancel upload** stops it while it's being sent. Once it's all sent the bar says **Processing…** while Farmhand
   saves the file (to the NAS) and draws its previews; if the upload fails, the bar goes and the reason is shown.
+  At most 1 GB can be uploaded at a time; bigger files can be copied onto the NAS and scanned in.
 - **Version numbers in names.** A new 3MF version is saved as `Goldfish ver 1.3mf`, the next one as
   `Goldfish ver 2.3mf` (a "ver N" the uploaded name already ends with is replaced, not added to). Files
   uploaded before this keep their names.
@@ -443,6 +449,9 @@ schedule (see "Stream control")
 
 **Statistics** — what the printers did, week by week or month by month: utilization, how prints ended, printing time,
 filament, and the most printed models and projects (see "Statistics")
+
+**Reports** — the farm over one month, one year or any dates: Statistics, Farm cost and Power side by side, by
+printer and by month, with a CSV or a PDF to download (see "Reports")
 
 **Tools** — a list of websites you use around the farm, each opening in a new tab. **Add** puts a new one at the end
 (an address without `https://` gets it added); each line has **Edit** and **Delete** at its end, and its handle on
@@ -966,11 +975,67 @@ What it can't know, it says rather than guesses:
   how many prints matched no 3MF, and how many matched one with no model or no project.
 - Retired printers aren't counted, as on Farm cost.
 
+## Reports
+
+**Reports** (in the sidebar, just above Settings) puts the Statistics, Farm cost and Power figures together for one
+stretch of time, in the browser's time zone: **Month** (arrows or a list, back five years), **Year** (back ten years)
+or **Dates** (any From and To, both counted, up to ten years). It records nothing new: each figure is worked out the
+way its own page works it out, for just those days.
+- Tiles: **prints started**, the share **completed** and **failed**, **printing time**, **utilization** (on 8,766 and on 5,000
+  hours, below), **filament** and its cost, **electricity** and its cost, and the **total cost** (filament and electricity).
+- **By printer**: each printer's prints, completed and failed rates, printing time, utilization, filament and its
+  cost, electricity and its cost, and total cost, with the whole farm last.
+- **Utilization** comes twice, in the tiles and both tables:
+  - **Utilization (8,766 h)**: printing time as a share of every hour (a year has 8,766), as on Statistics.
+  - **Utilization (5,000 h)**: printing time as a share of 5,000 hours for a whole calendar year, or 13.69 hours for each
+    day otherwise (so 30 days have 410.7 hours). A year still going counts 13.69 hours for each day so far. It can be
+    over 100%: that printer is ahead of a 5,000-hour year. The whole farm counts every printer's hours.
+- **By month** (for a year, or dates across more than one month): the same for the whole farm, month by month; a month
+  the dates only partly cover counts just those days.
+- **Most printed models** and **projects** (the top 10), as on Statistics.
+- **Download CSV** saves the printer and month tables as a spreadsheet, named for the period
+  (`farmhand - report - nov 2026.csv`, `... - year 2026.csv`, `... - 2026-10-15 to 2026-11-20.csv`).
+- **Download PDF** saves the whole report as a document to print or send on: the period, the totals, what isn't
+  known, by printer, by month, and the most printed models and projects, on A4 landscape pages numbered "Page
+  1 of 3". It's made in the browser, like the CSV, and named the same way (`farmhand - report - nov 2026.pdf`). A
+  long printer list carries on over pages with its column headings repeated; a name too long for its column is cut
+  short with "…" (the CSV has it whole). Its fonts are the ones every PDF reader has built in, so an estimated figure
+  shows **~** rather than **≈**, and letters outside Western European ones print as "?".
+
+As on the other pages, what isn't known is said rather than guessed: prints without a known weight or filament price,
+filament that's the slicer's estimate (**≈**), months with no price per kWh (set one on the Power page), and a power
+meter whose first reading falls in the period. Retired printers aren't counted.
+
 ## Appearance and settings
 
 **Appearance** is its own item in the left-hand menu, the last one, just below **Settings**. The **Settings
 location** (where a copy of the settings is kept on the network) is on the Settings page itself,
 since it's about where things are stored.
+
+### The password
+
+**Settings › Password** sets one password for the whole farm. Each browser is asked for it once and then stays signed
+in, for a year from when it last opened Farmhand (or until **Sign out this browser**). Without a password Farmhand is open to
+everyone on your network, as a new one is, and as one updated from an older version stays until you set it.
+
+- **Changing it** asks for the current one, and signs every other browser out. **Remove password…** opens Farmhand up again.
+- **Plugins and streams keep working:** they read Farmhand with their own tokens, never with the password.
+- **Forgotten it?** On the computer Farmhand runs on, in the Farmhand folder:
+
+  ```bash
+  sudo docker compose exec api python -m app.forget_password
+  ```
+
+  That takes the password away. Set a new one in Settings straight after.
+- After 5 wrong passwords, a computer has to wait 30 seconds before it can try again.
+- The password is kept only as a hash in Farmhand's database: never in the copy of the settings on the NAS, so a
+  Farmhand brought back with **Load all settings** has none until you set it.
+
+What it doesn't do: it keeps people out of Farmhand, not out of the printers, cameras and plugins themselves, whose own
+addresses still answer on your network, as do go2rtc's cameras on port 8554. A plugin's page runs inside Farmhand as
+you, so only add plugins you trust. And Farmhand is served over plain `http`, so someone able to listen in on your
+network could read the password as it's typed: use one you use nowhere else, and don't open Farmhand's ports to the
+internet. [SECURITY.md](SECURITY.md) has the rest of what to know about keeping Farmhand safe.
 
 ### Appearance
 
@@ -1078,7 +1143,10 @@ versions.
 ## Searching models
 
 The **search box** at the top of **Models** narrows the list as you type. Press **/** anywhere on
-the page to jump to it, and **Esc** to clear it (a second **Esc** leaves the box).
+the page to jump to it, and **Esc** to clear it (a second **Esc** leaves the box). The **down arrow** goes from the box
+into the list, the arrow keys, **Home** and **End** from model to model, and **Enter** opens one. The Printers and
+Projects lists work the same way: **Tab** to the list, then the arrow keys. **Esc** closes a dialog, except one that
+only its own buttons close.
 
 - **Every word must match** — in any order, upper or lower case, and not necessarily next to each
   other: `great white` finds *GreatWhiteShark*; `frog shark` finds nothing.
@@ -1195,8 +1263,11 @@ inside it) and sets every folder.
 Farmhand remembers its shares and **re-mounts them after every restart**, and
 checks every 30 seconds — so a NAS that was switched on a little after the
 computer is picked up on its own. A share shows as *not connected*, with the
-reason, until it is; **Reconnect** (under the Save location card's Advanced) retries immediately. (A wrong password is the
-one thing it won't keep retrying by itself, so it can't lock the NAS account.)
+reason, until it is; **Reconnect** (at the top of the Save location card) retries immediately. A refused login is
+treated carefully, so it can't lock the NAS account: if that same saved login has connected before (a NAS that is still
+starting after a power cut can refuse a good login for a while), Farmhand tries again by itself after 2, 5, 10, 20, 40
+and 60 minutes, then stops and leaves it for Reconnect; a login that has never worked, or was edited since it last did,
+isn't retried at all.
 
 **A NAS that's slow to answer never freezes Settings.** Settings waits about two seconds for the NAS. If it hasn't
 answered by then, Settings says *The NAS is slow to answer* at the top, shows what Farmhand already knows (the share
@@ -1254,7 +1325,8 @@ share.
 | POST | `/settings/config/save-all` | Save all: everything written to the settings folder now, and every project's, model's and 3MF's record beside its files (`records`: how many); with none chosen, `farmhand-configs` beside the STL folder (`if_exists` as above when it already holds settings) |
 | POST | `/settings/config/restore` | Load the settings file (and printer and model records) in the chosen folder, then bring in every model, 3MF and project from the records beside the files that isn't here, and the files another Farmhand added to a project both have (`brought_in`: `{models, threemfs, projects: [{name, files, added}]}`) |
 
-The full API, with every route, is described at **http://localhost:4545/docs**.
+The full API, with every route, is described at **http://localhost:4545/docs** (with a password set, sign in to
+Farmhand in the same browser first).
 
 ### Safety checks
 
@@ -1406,7 +1478,8 @@ npm run mock
 
 Opens **http://localhost:3637**: the real web interface, running on a built-in sample farm (printers including
 a Core One, models, 3MF files with versions and G-code, print history, energy, maintenance, notes). No backend,
-database or Docker is needed, and changes to the code show up live. Changes you make in the page (notes, stars,
+database or Docker is needed, and changes to the code show up live. To see how the page copes while the API is away, run
+`curl -X POST "http://localhost:3637/mock-api/__outage?seconds=20"`. Changes you make in the page (notes, stars,
 maintenance…) last until the mockup restarts; **Reset sample data** (in the sidebar) starts afresh. The sample
 printers' own web pages are stand-ins the mockup serves (`frontend/mock/printerPages.js`): VT 1190's Mainsail and the
 Core One's PrusaLink show inside Farmhand, V2 BOG's Fluidd refuses to be shown inside another page, and MK4 Shelf's
@@ -1456,7 +1529,8 @@ cd frontend
 npm install
 VITE_API_BASE=http://localhost:4545 npm run dev
 ```
-Vite's dev server also runs on 3636 (configured in `vite.config.js`). For working on the interface without a
+Open it at the same host name as `VITE_API_BASE` (both `localhost`): the sign-in is a cookie, which a browser
+doesn't send to another host. Vite's dev server also runs on 3636 (configured in `vite.config.js`). For working on the interface without a
 backend at all, use mockup mode (above).
 
 ### Testing
@@ -1464,12 +1538,18 @@ backend at all, use mockup mode (above).
 - **Backend:** `cd backend` then `python -m pytest -q`. A handful of tests check Linux-only behaviour (POSIX
   file permissions, symlinks, real mounts); on Windows they're skipped, saying why, and they run in the API's
   Docker image (Linux). Printers are tested against stand-ins for Moonraker and PrusaLink
-  (`tests/fake_moonraker.py`, `tests/fake_prusalink.py`).
+  (`tests/fake_moonraker.py`, `tests/fake_prusalink.py`). `ruff check .` (`pip install ruff`) looks for plain mistakes,
+  such as a name that doesn't exist.
 - **Frontend:** `npm run build` builds it; `npm run check:themes` checks every colour scheme's contrast;
   `npm run check:mock` checks the mockup answers every route of the real API.
 - **On GitHub:** every pull request, and every push to `main`, runs both of the above on Linux
   (`.github/workflows/tests.yml`): **Backend tests** (all of them, the Linux-only ones included) and **Frontend
-  build and checks**. Their results show in the pull request's checks.
+  build and checks**, the **Plugin tests** of `plugins/hello` and `plugins/prusa-connect`, and a **Code check** (ruff)
+  of the backend and those plugins. The backend tests also fail when they reach less than 90% of the code. Their
+  results show in the pull request's checks.
+- **Dependencies:** every Monday `.github/workflows/audit.yml` looks for known security problems in the packages used,
+  and Dependabot opens pull requests with newer versions. The backend's exact versions are in
+  `backend/requirements.txt`, worked out from `backend/requirements.in`.
 - **Real hardware:** NAS mounting (SMB and NFS), Moonraker history/maintenance, Mainsail cameras (MJPEG and
   WebRTC through go2rtc) and a Buddy3D camera through Farmhand's go2rtc have been used against real devices. The PrusaLink connection and sending G-code to a Klipper printer follow the printers' published APIs
   but haven't been tried against a real printer yet; if one fails, its message on the page is the printer's own

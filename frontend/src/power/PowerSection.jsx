@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { c, fs, ui } from "../theme.js";
 import { errorText, getEnergy } from "../api.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 import { fieldBox, monoText, panelBox, uiText } from "../styles.js";
 import { useData } from "../data.jsx";
 
@@ -88,7 +89,7 @@ function EnergyPriceBox({ value, onChange, saveState }) {
           title={bad ? "A price from 0 to 100, e.g. 0.15" : "What a kWh of electricity costs you on average, from this month on (earlier months keep their price)"}
           onChange={(e) => change(e.target.value)}
           onBlur={() => setText(shown(bad ? value : parsePrice(text)))}
-          style={{ width: 72, background: "none", border: "none", outline: "none", color: c.textPrimary, ...ui, fontSize: fs(13), padding: 0 }}
+          style={{ width: 72, background: "none", border: "none", color: c.textPrimary, ...ui, fontSize: fs(13), padding: 0 }}
         />
       </span>
       per kWh
@@ -144,6 +145,7 @@ export function PowerSection({ prices = NO_PRICES, onEnergyPrice, onMonthPrice, 
   const active = printers.filter((p) => !p.decommissioned);
   const ids = active.map((p) => p.id).join(",");
 
+  const again = useTryAgain(Object.values(energy || {}).some((e) => e.error));
   useEffect(() => {
     let live = true;
     Promise.all(active.map((p) => getEnergy(p.id).then((d) => [p.id, d], (e) => [p.id, { error: errorText(e) }])))
@@ -151,7 +153,7 @@ export function PowerSection({ prices = NO_PRICES, onEnergyPrice, onMonthPrice, 
     return () => {
       live = false;
     };
-  }, [ids]);
+  }, [ids, again]);
 
   // every printer's periods, then the farm's: worked out once per answer and grouping, not on every click
   const { perPrinter, metered, farm, periods } = useMemo(() => farmEnergy(active, energy, by), [energy, by, printers]);

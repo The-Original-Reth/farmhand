@@ -1,3 +1,18 @@
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+# Mistakes only (names that don't exist, imports and variables nothing uses, code that can't run), never style.
+# The plugins in ../plugins are checked with these too: .github/workflows/tests.yml.
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]  # a package's own list of what it offers
+"**/app/models/*.py" = ["F821"]  # the other tables a relationship names, which SQLAlchemy looks up itself
+
+[tool.coverage.run]
+source = ["app"]

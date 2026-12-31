@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from . import orcaslicer, prusaslicer, prusaslicer3
+from . import orcaslicer, prusaslicer, prusaslicer3, threemf
 from .prusaslicer import ParsedBundle
 from .threemf import RawThreeMF, detect_slicer_family, read_3mf
 

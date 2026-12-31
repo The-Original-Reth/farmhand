@@ -1,6 +1,8 @@
+import { useId } from "react";
 import { X } from "lucide-react";
 import { c, fixed } from "../../theme.js";
 import { useAction } from "../../hooks/useAction.js";
+import { useDialog } from "../../hooks/useDialog.js";
 import { cancelButton, primaryButton, uiText } from "../../styles.js";
 import { UploadProgress } from "./UploadProgress.jsx";
 
@@ -47,9 +49,11 @@ export function DeleteWarning({ children }) {
   return <div style={{ color: c.amber, marginTop: 8 }}>{children}</div>;
 }
 
-// A dialog over the page: a title bar with a close button, and its content. Clicking outside it closes it, unless
-// closeOnBackdrop is false (a dialog with work under way that only its own Cancel should end).
+// A dialog over the page: a title bar with a close button, and its content. Clicking outside it or Esc closes it, unless
+// closeOnBackdrop is false (a dialog with work under way that only its own Cancel should end). The keyboard stays in it.
 export function Modal({ title, onClose, children, width = 420, closeOnBackdrop = true }) {
+  const box = useDialog(closeOnBackdrop ? onClose : null);
+  const titleId = useId();
   return (
     <div
       onClick={(e) => {
@@ -67,6 +71,12 @@ export function Modal({ title, onClose, children, width = 420, closeOnBackdrop =
       }}
     >
       <div
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="fh-dialog"
         onClick={(e) => e.stopPropagation()}
         style={{
           width,
@@ -90,9 +100,11 @@ export function Modal({ title, onClose, children, width = 420, closeOnBackdrop =
             flexShrink: 0,
           }}
         >
-          <div style={uiText(14, c.heading, { fontWeight: 600 })}>{title}</div>
+          <div id={titleId} style={uiText(14, c.heading, { fontWeight: 600 })}>{title}</div>
           <button
             onClick={onClose}
+            title={closeOnBackdrop ? "Close (Esc)" : "Close"}
+            aria-label="Close"
             style={{ background: "none", border: "none", color: c.textFaint, cursor: "pointer", padding: 2 }}
           >
             <X size={16} />

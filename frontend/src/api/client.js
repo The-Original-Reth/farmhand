@@ -1,5 +1,7 @@
 // The HTTP client every call goes through: where the API is, the request and its error, and request bodies.
 
+import { lost } from "../lib/connection.js";
+
 // Default to whatever host the browser is actually using, not a hardcoded
 // "localhost" — that breaks the moment this is viewed from a different
 // machine than the one running Docker (e.g. a phone/laptop hitting a
@@ -8,6 +10,15 @@ const defaultApiBase = `${window.location.protocol}//${window.location.hostname}
 
 export const API_BASE = import.meta.env.VITE_API_BASE || defaultApiBase;
 
+// Every call carries this browser's sign-in, a cookie (services/access.py). An answer that says it's needed (kind
+// "sign_in": Farmhand has a password, or a new one) is told to whoever asked with onSignInNeeded: access/AccessGate.jsx.
+export const CREDENTIALS = "include";
+const signInNeeded = new Set();
+export const onSignInNeeded = (fn) => {
+  signInNeeded.add(fn);
+  return () => signInNeeded.delete(fn);
+};
+
 // A failed answer as the error thrown: the backend's own words (its detail) when it gave them, else the status
 const httpError = (status, statusText, body) => {
   let detail = `${status} ${statusText}`;
@@ -15,13 +26,29 @@ const httpError = (status, statusText, body) => {
   const error = new Error(detail);
   error.status = status;
   error.body = body;
+  if (wantsSignIn(error)) signInNeeded.forEach((fn) => fn());
   return error;
 };
+// Whether a request failed for want of the sign-in: the sign-in page is up, and asking again before it's given is no use
+export const wantsSignIn = (error) => error.status === 401 && error.body?.kind === "sign_in";
+
+// The most that can be uploaded at a time, as the API has it (upload_limit.py). Said here before anything is sent: the
+// API stops listening to one that's too big, which a browser may only show as a lost connection.
+const MAX_UPLOAD_BYTES = 1024 ** 3;
+const tooBig = (body) =>
+  body instanceof FormData && [...body.values()].reduce((sum, v) => sum + (v instanceof File ? v.size : 0), 0) > MAX_UPLOAD_BYTES;
 
 // options.onProgress (an upload): sent with sendWithProgress below, which says how far along it is
 export async function request(path, options = {}) {
+  if (tooBig(options.body)) throw httpError(413, "", { detail: "That's too big: at most 1 GB can be uploaded at a time." });
   if (options.onProgress) return sendWithProgress(path, options);
-  const res = await fetch(`${API_BASE}${path}`, options);
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { credentials: CREDENTIALS, ...options });
+  } catch (e) {
+    if (e instanceof TypeError) lost(); // no answer at all (one that was cancelled is an AbortError)
+    throw e;
+  }
   if (!res.ok) {
     let body = null;
     try {
@@ -46,6 +73,7 @@ function sendWithProgress(path, { method = "GET", headers, body, signal, onProgr
     if (signal?.aborted) return reject(cancelledError());
     const xhr = new XMLHttpRequest();
     xhr.open(method, `${API_BASE}${path}`);
+    xhr.withCredentials = true;
     for (const [name, value] of Object.entries(headers || {})) xhr.setRequestHeader(name, value);
     let total = 0;
     xhr.upload.onprogress = (e) => {
@@ -65,7 +93,10 @@ function sendWithProgress(path, { method = "GET", headers, body, signal, onProgr
       else if (parseError) reject(parseError);
       else resolve(parsed);
     };
-    xhr.onerror = () => reject(new TypeError("Failed to fetch")); // as fetch says when the API can't be reached
+    xhr.onerror = () => {
+      lost();
+      reject(new TypeError("Failed to fetch")); // as fetch says when the API can't be reached
+    };
     xhr.onabort = () => reject(cancelledError());
     signal?.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(body);
@@ -74,6 +105,9 @@ function sendWithProgress(path, { method = "GET", headers, body, signal, onProgr
 
 // The words to show for a failed request (or anything else that went wrong)
 export const errorText = (e) => e.message || String(e);
+
+// Whether the API answers at all: a small question, asked when another request got no answer
+export const checkApi = () => request("/health");
 
 // A request whose body is JSON
 export const jsonBody = (method, data) => ({

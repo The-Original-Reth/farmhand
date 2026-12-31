@@ -11,7 +11,9 @@ services:
     volumes:
       - db_data:/var/lib/postgresql/data
     ports:
-      - "2727:5432"  # optional — lets you psql in from the host, at localhost:2727
+      # optional — lets you psql in from this computer, at localhost:2727. Only from this computer: the password
+      # is the same in every Farmhand, so the rest of the network must not reach it.
+      - "127.0.0.1:2727:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U farmhand -d farmhand"]
       interval: 5s

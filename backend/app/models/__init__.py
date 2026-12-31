@@ -3,7 +3,7 @@ from .app_setting import AppSetting
 from .bundle import Bundle, BundleSourceModel
 from .bundle_note import BundleNote, BundleStar
 from .bundle_version import BundleVersion
-from .network_share import NetworkShare
+from .network_share import NetworkShare, NetworkShareLogin
 from .printer import Printer
 from .printer_connection import (
     GcodeFilament,
@@ -36,6 +36,7 @@ __all__ = [
     "Base",
     "AppSetting",
     "NetworkShare",
+    "NetworkShareLogin",
     "Printer",
     "PrinterConnection",
     "PrinterServiceReminder",

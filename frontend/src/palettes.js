@@ -161,6 +161,8 @@ export const FIXED = {
   backdrop: "rgba(0,0,0,0.55)", shadow: "rgba(0,0,0,0.3)",
   gold: "#F2C230", goldEdge: "#B8860B", silver: "#C9CDD3", silverEdge: "#868B93",
   voronRed: "#ED3023", // Voron Design's red (as in the sidebar's Voron heart): the top bar's warning
+  // a report's PDF (Reports, Download PDF): printed on white whatever the scheme, so its own dark-on-light colours
+  pdfPaper: "#FFFFFF", pdfText: "#1A1D21", pdfMuted: "#565D66", pdfRule: "#C9CED4", pdfBand: "#EEF1F4",
 };
 
 export const FONTS = [

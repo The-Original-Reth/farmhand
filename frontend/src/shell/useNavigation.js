@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { webUiOf } from "../printers/webUi.js";
-import { BarChart3, Cctv, CircleDollarSign, FolderKanban, Hammer, Layers, Palette, Printer, Puzzle, Settings, Zap } from "lucide-react";
+import { BarChart3, Cctv, CircleDollarSign, FileText, FolderKanban, Hammer, Layers, Palette, Printer, Puzzle, Settings, Zap } from "lucide-react";
 
 // The menu's sections, in menu order, each at its own address (/models, /printers…); the bare address is Models
 export const SECTIONS = [
@@ -12,6 +12,7 @@ export const SECTIONS = [
   { key: "stats", label: "Statistics", Icon: BarChart3 }, // utilization, how prints ended, the most printed models
   { key: "monitor", label: "Monitor", Icon: Cctv },
   { key: "tools", label: "Tools", Icon: Hammer },
+  { key: "reports", label: "Reports", Icon: FileText }, // statistics, farm cost and power for a month, a year or any dates
   { key: "settings", label: "Settings", Icon: Settings }, // where files are stored, network shares, the settings copy
   { key: "plugins", label: "Plugins", Icon: Puzzle }, // other people's programs, each in its own container
   { key: "appearance", label: "Appearance", Icon: Palette },

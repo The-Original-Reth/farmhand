@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, Download, FileBox, Trash2 } from "lucide-react";
 import { c, fixed, fs, ui } from "../../theme.js";
+import { rowProps } from "../../hooks/useRowKeys.js";
 import { monoText, uiText } from "../../styles.js";
 
 // A filament figure (already formatted), with "≈" in front and "estimated" under it when it's the slicer's estimate
@@ -48,21 +49,20 @@ export function Badge({ children, tone = "muted" }) {
   );
 }
 
-export function Row({ children, onClick, hoverable = true }) {
-  const [hover, setHover] = useState(false);
+// A row of a list. One with onClick opens something: it's lit while pointed at, and reached with the keyboard when the
+// list's box has useRowKeys.
+export function Row({ children, onClick, ...rest }) {
   return (
     <div
+      {...(onClick && rowProps)}
+      {...rest}
       onClick={onClick}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
       style={{
         display: "flex",
         alignItems: "center",
         padding: "12px 16px",
         borderBottom: `1px solid ${c.border}`,
-        background: hoverable && hover ? c.panelHover : "transparent",
         cursor: onClick ? "pointer" : "default",
-        transition: "background 0.1s ease",
       }}
     >
       {children}

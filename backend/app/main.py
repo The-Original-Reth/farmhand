@@ -10,17 +10,19 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
 
 from . import background, change_hooks, storage
+from .access_gate import AccessGate
 from .database import SessionLocal, create_schema, engine
 from .notes import NotesConflict, conflict_response
 from .routers import (
-    bundles, config_backups, config_settings, farm_cost, moonraker, plugin_api, plugins, printers, projects, prusalink, source_models,
-    stats, storage_settings, stream_control,
+    access, bundles, config_backups, config_settings, farm_cost, moonraker, plugin_api, plugins, printers, projects, prusalink, source_models,
+    reports, stats, storage_settings, stream_control,
 )
 from .services import storage_settings_service
 from .services.moonraker import MoonrakerError
 from .services.printer_ssh import SshError
 from .services.prusalink import PrusaLinkError
 from .services.send_print import PrinterBusy
+from .upload_limit import UploadLimit
 
 logger = logging.getLogger("farmhand.startup")
 
@@ -39,21 +41,27 @@ app = FastAPI(
         "Catalogs and versions a 3D print farm's files (STL models, the 3MFs sliced from them, G-code, projects) and "
         "talks to its printers (Klipper/Moonraker, Prusa/PrusaLink): print history, power, maintenance, sending prints."
     ),
-    version="1.6.1",
+    version="1.8.0",
 )
+
+# Before the door, so that wraps it: only someone signed in gets as far as sending anything
+app.add_middleware(UploadLimit)
+
+# Before CORS, so that wraps it: the page can read a "sign in first" too
+app.add_middleware(AccessGate)
 
 # Dev-friendly CORS: the frontend runs on its own port (3636), a different
 # origin from the API (4545), so the browser needs explicit permission.
 # Matching by regex (any host, port 3636) rather than a fixed "localhost"
 # origin, since this is commonly accessed by its LAN IP or hostname (e.g.
 # a Raspberry Pi reached from another machine) rather than literally
-# "localhost". No cookies/auth are used, so allow_credentials stays off —
-# tighten this to a real domain allowlist before this is exposed beyond
-# a trusted local network.
+# "localhost". Credentials are allowed for the sign-in cookie. Another website
+# on port 3636 gains nothing by it: the cookie is SameSite=Strict, so the
+# browser only sends it for pages of this same host.
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=r"https?://.*:3636$",
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -61,6 +69,7 @@ app.add_middleware(
 change_hooks.install(app)  # what a change made through the API writes to the NAS afterwards
 
 
+app.include_router(access.router)
 app.include_router(printers.router)
 app.include_router(projects.router)
 app.include_router(source_models.router)
@@ -72,6 +81,7 @@ app.include_router(config_backups.router)
 app.include_router(prusalink.router)
 app.include_router(farm_cost.router)
 app.include_router(stats.router)
+app.include_router(reports.router)
 app.include_router(plugins.router)
 app.include_router(stream_control.router)  # the built-in Stream control plugin
 app.include_router(plugin_api.router)  # for plugins' containers only: see docs/plugins.md

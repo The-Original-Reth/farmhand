@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { c, fs, mono } from "../theme.js";
 import { errorText, getSubPrinterParts, saveSubPrinterParts } from "../api.js";
+import { useTryAgain } from "../hooks/useTryAgain.js";
 import { fieldBox, headerButton, monoText, primaryButton, uiText } from "../styles.js";
 
 import { TrashButton } from "../components/common/ui.jsx";
@@ -53,6 +54,7 @@ export function useSubPrinterParts(printer, sub) {
     getSubPrinterParts(printer.id, sub.id)
       .then((list) => {
         if (cancelled) return;
+        setLoadError(null);
         setParts(list);
         setDraft(list.map(editable));
       })
@@ -60,7 +62,7 @@ export function useSubPrinterParts(printer, sub) {
     return () => {
       cancelled = true;
     };
-  }, [printer.id, sub.id]);
+  }, [printer.id, sub.id, useTryAgain(!!loadError)]);
 
   const rows = (draft || []).filter((p) => !blank(p)); // a part added and left empty isn't saved
   const unsaved = !!parts && !same(rows, parts.map(editable));

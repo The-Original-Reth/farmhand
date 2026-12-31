@@ -31,7 +31,8 @@ cd frontend && npm run export:palettes    # after changing a palette: the backen
 Images: `.github/workflows/images.yml` publishes `ghcr.io/the-original-reth/farmhand-api` and `farmhand-web`
 (amd64 + arm64) on each push to main after `tests.yml` (called from it) passes, tagged `sha-<7>`, `main`, `latest`;
 `update.sh` writes `FARMHAND_TAG=sha-<7>` of the checkout to `.env` and builds locally when that tag isn't published.
-Keep `backend/Dockerfile`'s packages and `requirements.txt` installable on arm64 (gmsh is amd64-only, by a marker).
+Keep `backend/Dockerfile`'s packages and `requirements.in` installable on arm64 (gmsh is amd64-only, by a marker).
+`requirements.txt` is the exact versions, compiled from `requirements.in` (the command is at its top): never edit it by hand.
 
 Some backend tests are POSIX-only (`posix_only` marker in `tests/conftest.py`) and parser tests skip when the
 real sample 3MFs aren't present.
@@ -108,6 +109,13 @@ absolute paths. Chosen roots must contain a `.farmhand-storage` marker or writes
 unmounted share is detected). Writes go to a temp name and are then renamed; deletes only remove recorded files,
 never a recursive delete.
 
+**The password** (Settings › Password, `services/access.py`): one for the whole farm, optional. `access_gate.py` is a
+middleware in front of every route, so a new one is behind it by itself; `OPEN` / `OPEN_UNDER` there are the exceptions
+(the plugin API has its own tokens), and `tests/test_access.py` tries every route. The sign-in is a SameSite=Strict
+HttpOnly cookie, so pictures and downloads carry it by themselves; a `fetch` to the API outside `client.js` needs
+`credentials: CREDENTIALS`. nginx asks `/access/check` before go2rtc's video, and `plugins/pages.py` strips the cookie
+before a plugin sees the request.
+
 **Settings mirror**: a middleware in `change_hooks.py` calls `config_service.request_mirror()` after every successful
 mutating request, which writes `farmhand-config.json` plus per-printer/per-model JSON files to a chosen folder, and
 writes the project/model/3MF records beside their files (`project_records`, `library_records`, all through
@@ -118,9 +126,13 @@ Moonraker API key and PrusaLink password (asked for, so a restore connects strai
 **Frontend**: `src/api.js` is the single HTTP client: it re-exports `src/api/<area>.js` (client, printers, library,
 projects, farmCost, storage, settings, plugins), so components always import from `api.js`. It also normalizes API shapes
 into the shapes the UI components use. The API host comes from the browser's own hostname at runtime (port 4545), and
-`VITE_API_BASE` overrides it. `src/` has one folder per area (models, bundles, printers, power, storage, settings,
+`VITE_API_BASE` overrides it. `src/` has one folder per area (models, bundles, printers, power, reports, storage, settings,
 monitor, notes, compare, plugins). Colours come from `palettes.js`/`theme.js`; don't hard-code colours, or the
 contrast check stops covering them (ones no scheme changes, like the white behind previews, are `fixed` there).
+Styles are inline (`styles.js`); `styles.css` holds only what inline can't say (hover, focus, pressed), with its colours
+as variables set in `appearance.js`. Dialogs go through `Modal` or `hooks/useDialog.js` (Esc, Tab kept inside), lists whose
+rows open something through `hooks/useRowKeys.js`. When the API is away `data.jsx` keeps what's shown and retries; a page
+that reads its own data puts `useTryAgain(failed)` among its effect's deps, so what failed is read again.
 
 **Mock backend** (`frontend/mock/`: `server.js` the Vite plugin, `core.js` the in-memory farm and shared helpers,
 `routes/<area>.js` the routes, `data.js` the sample farm): serves `/mock-api` in exactly the real API's shapes. Each

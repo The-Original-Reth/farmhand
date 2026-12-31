@@ -47,8 +47,8 @@ files from the farm, not synthetic ones).
 - Alembic migrations — currently uses `Base.metadata.create_all()` on
   startup, fine for early development, not for a production DB with data
   worth preserving across schema changes
-- Auth/permissions (none — internal tool assumption carried over from the
-  mockup)
+- Users and permissions: there's one password for everyone (`app/access_gate.py`), and whoever has it can do
+  everything
 - STEP viewer / three.js rendering pipeline (deferred per spec, revisit
   once this core is further along)
 - Cloud file storage (currently local disk under `storage/`, behind a
@@ -101,6 +101,9 @@ Then open http://localhost:4545/docs for interactive API docs (FastAPI's
 auto-generated Swagger UI) — every endpoint below is browsable/testable
 there without writing any client code.
 
+A request that's too big is answered **413** while it's still arriving: more than 1 GB of files at a time, or 64 MB of
+anything else (`app/upload_limit.py`).
+
 ## Running tests
 
 ```bash
@@ -129,8 +132,17 @@ Postgres instance running.
 
 ## API overview
 
+Once a password is set, every route but `/health`, `/access`, `/access/sign-in`, `/access/sign-out`, the plugin
+API (its own tokens), `/plugins/farmhand-plugin.js` and the stream's fonts answers **401** `{detail, kind: "sign_in"}`
+without the sign-in cookie. A new route is behind it by itself (`app/access_gate.py`).
+
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/access` | `{password_set, signed_in}`: whether Farmhand has a password, and whether this browser is signed in (always, without one) |
+| POST | `/access/sign-in` | `{password}`: signs this browser in with a cookie. **403** for a wrong one, **429** after 5 wrong ones from an address (for 30 s) |
+| POST | `/access/sign-out` | Signs this browser out |
+| GET | `/access/check` | **204** when signed in, else 401: what the web server asks before passing on a camera's video |
+| PUT | `/access/password` | Set, change or (null) take away the password: `{password, current?}`; `current` is needed once there is one (**403** when it's wrong). **422** for one under 8 characters. Signs every other browser out. Forgotten: `python -m app.forget_password` |
 | GET | `/projects` | Every project, by name: `{id, name, created_at, doc_files, cad_files, stl_files, threemf_files, source_model_ids, source_models, bundle_ids, printer_ids, parts}`. `doc_files` (its documents: any file), `cad_files`, `stl_files` and `threemf_files` (its own STLs and 3MFs, not in Models) are `[{id, name, created_at, versions: [{version, filename, size_bytes, note, uploaded_at, has_preview}]}]` (a file's `name` is its newest version's; versions newest first). A 3MF also has `printer_id`, and each of its versions `gcode_name`; an STL has `need` and `have`. `source_model_ids`, `bundle_ids` and `printer_ids` are the models, 3MFs and printers from the rest of Farmhand it uses, in the order they were added; `source_models` lists those models with `{id, need, have}`; `parts` is its BOM, `[{id, name, need, have, link, note}]` |
 | POST | `/projects` | Make a project: `{name}` (spaces tidied). **409** if it's empty, over 200 characters, or another project's name (any case) |
 | GET | `/projects/scan?path=` | The folders inside `path` (under the browse root, and not Farmhand's own project files folder; **422** otherwise), each as the project it would become: `{path, folders: [{name, path, files: {doc, cad, stl, threemf, gcode}, total, in_farmhand, error}]}` |
@@ -242,6 +254,7 @@ Postgres instance running.
 | GET | `/farm-cost/location` | Where each month's Farm cost record is saved: `{path, is_default, default_path, status}` (default: "farm-cost" in the folder above the STL folder; one still called "farm cost" is renamed to it when next written to) |
 | PUT | `/farm-cost/location` | `{path}` chooses that folder (it gets Farmhand's marker; 422 says why one can't be used); `{path: null}` goes back to the default |
 | GET | `/stats?by=&periods=&period=&tz=` | The Statistics page (read only): the last `periods` (default 12; up to 104 weeks or 60 months) weeks or months (`by`: `week`, Monday on, keys like `2026-W49`, or `month`, the default, keys like `2026-12`) in the viewer's time zone. `{by, period, periods: [{key, start, end, elapsed_hours}] (oldest first, the current one last), farm: [per period], printers: [{printer_id, name, periods: [per period], total}], totals, models, projects}`; a period's figures are `{key, completed, failed, cancelled, running, unknown, printing_hours, utilization}` (prints by the period they started in; printing time shared between the periods a print ran in; utilization 0-1 of the time so far, null with none). `totals`, `models` and `projects` cover `period` (one of the keys) when given, else every period: `totals` adds `prints, filament_mm, grams` (null when no weight is known), `weighed, unweighed, estimated, no_filament, no_start`; `models` / `projects` are `{top: [{id, name, prints, completed, failed, cancelled, running, unknown, print_hours, grams, unweighed}] (the 10 most printed), count, unmatched, no_model / no_project}`, prints matched to a 3MF on their printer by name. Retired printers left out. 422 for a unit, count or period that isn't one |
+| GET | `/reports?start=&end=&tz=` | The Reports page (read only): the farm from `start` to `end` (dates like `2026-11-01`, both counted, at most ten years) in the viewer's time zone, with the Statistics, Farm cost and Power figures worked out by their own services. `{start, end, from, to (UTC), elapsed_hours, printers: [{printer_id, name, ...row}] (the Farm cost page's order), farm: row, months: [{key, ...row}] (oldest first; a month only partly covered counts just those days), totals, models, projects}` (`totals`, `models`, `projects` as `/stats` gives them). A row is `{completed, failed, cancelled, running, unknown, prints, printing_hours, utilization, utilization_5000, filament_prints, grams, filament_cost, unweighed, uncosted, estimated, kwh, partial, print_kwh, print_kwh_count, energy_cost, print_energy_cost, unpriced, total_cost}`: `utilization` printing time over every hour, `utilization_5000` over 5,000 hours for a whole calendar year or 13.69 hours a day otherwise (can be over 1), `kwh` the power meter's rise (whole printer), `print_kwh` the prints' own energy by the day they started, each priced at its month's price per kWh (`unpriced`: a month with none), `total_cost` filament + `energy_cost`; null where nothing is known. Retired printers left out. 422 for a date that isn't one, an end before the start, or more than ten years |
 | GET | `/plugins` | The plugins added, by name: `{plugins: [{id, name, version, image, farmhand_api, enabled, permissions, permissions_described: [{permission, means}], manifest, created_at, address, only_from_address, needs_token, page, health: {state, last_error, last_seen_at, checked_at}, token_created_at, token_last_used_at, asks: [{permission, means}], backup: {saved_at, received_at, size} | null, can_restore}], builtin: [{id, name, builtin: true, enabled, description, page}], api_version, permissions: [{permission, means}]}` (every permission there is, in plain words). `builtin`: the plugins built into Farmhand (Stream control, `stream-control`), only switched on or off; `GET`/`PATCH /plugins/stream-control` with `{enabled}` answer that shape, and no added plugin may take its id (**422**). `health.state`: `running`, `unwell` (it answered its health check, but not 2xx: `last_error` is what it said), `not_answering`, `unknown` (not asked yet) or `off` (switched off); each switched-on plugin is asked every 30 s. `needs_token`: brought back by Load all settings, with no token yet. `asks`: permissions its newer manifest asks for that it hasn't been given (Allow). `backup`: the copy of its own settings Farmhand keeps (`stream:backup`, never its contents); `can_restore`: its manifest says how to take it back. Never a token |
 | POST | `/plugins/preview` | `{address}`: the plugin at that address (e.g. `http://192.168.10.215:8080`; `http://` may be left out), before it's added: `GET <address>/manifest` fetched and checked. `{address (tidied), manifest, permissions_described, installed}`. **422** says what's wrong (nothing answering there, not a plugin, a manifest Farmhand won't take) |
 | POST | `/plugins` | Add a plugin: `{address, permissions, only_from_address?}` (its manifest fetched from the address and checked: id, version, `farmhand_api` "1", port, page, paths, known permissions, `send_files`; see `docs/plugins.md`), or `{manifest, permissions, image?}` for a container beside Farmhand, taken to be at `http://<id>:<port>`. The permissions are the ones the operator granted, each one it asks for. `only_from_address` (default yes with an address): its token is taken only from that address. **201** `{plugin, token}`: the token is shown only here (Farmhand keeps its sha256). **422** says what's wrong; **409** if a plugin with that id is added. The settings copy lists added plugins (address, manifest, permissions, on or off), never a token |
@@ -307,6 +320,7 @@ app/
   storage/       # local-disk file storage, swappable later
   config.py      # env-based settings
   database.py    # engine/session setup
+  access_gate.py # the one password in front of every route
   main.py        # app entrypoint
 tests/
 ```

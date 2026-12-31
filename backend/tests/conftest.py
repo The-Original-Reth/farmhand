@@ -44,6 +44,17 @@ def _no_remembered_addresses(monkeypatch):
     monkeypatch.setattr(printer_links, "_answered", {})
 
 
+@pytest.fixture(autouse=True)
+def _no_remembered_password(monkeypatch):
+    """Whether a password is set, and wrong ones tried, are forgotten between tests: each has its own database."""
+    from app.services import access
+
+    access.forget()
+    monkeypatch.setattr(access, "_wrong", {})
+    yield
+    access.forget()
+
+
 def _nothing_answers(request: httpx.Request) -> httpx.Response:
     raise httpx.ConnectError("nothing answers in the tests", request=request)
 
@@ -207,10 +218,14 @@ def nas(tmp_path, monkeypatch):
     monkeypatch.setattr(mounts, "is_mounted", fake.is_mounted)
     monkeypatch.setattr(storage.locations, "_is_mount", fake.is_mounted)
     monkeypatch.setattr(mounts, "mount_capability", lambda *a, **k: {"ok": True, "smb": True, "nfs": True, "message": None, "smb_message": None, "nfs_message": None})
+    from app.services import network_shares_service
+
     mounts._errors.clear()
+    network_shares_service._auth_retries.clear()
     yield fake
     storage.reset()
     mounts._errors.clear()
+    network_shares_service._auth_retries.clear()
 
 
 @pytest.fixture()
