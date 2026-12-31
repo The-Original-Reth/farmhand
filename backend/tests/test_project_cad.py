@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import io
 import os
+import threading
+import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from PIL import Image
 
 from app import storage
-from app.services import storage_settings_service
+from app.services import slow_previews, storage_settings_service
 from app.thumbnails.cad_preview import render_cad_preview
 from .factories import stl_bytes as _stl_bytes
 
@@ -125,6 +128,79 @@ def test_a_step_file_is_drawn(tmp_path):
     assert png is not None
     img = Image.open(io.BytesIO(png))
     assert img.size == (256, 256) and img.getextrema() != ((255, 255), (255, 255), (255, 255))  # not blank
+
+
+@pytest.fixture()
+def slow_drawing(monkeypatch):
+    """A STEP's preview takes until `finish()` to draw, and the upload doesn't wait for it."""
+    ready = threading.Event()
+
+    def render(path):
+        assert ready.wait(10)
+        return _png_bytes()
+
+    def finish():
+        ready.set()
+        for t in threading.enumerate():
+            if t.name == "slow-preview":
+                t.join(10)
+
+    monkeypatch.setattr(slow_previews, "render_cad_preview", render)
+    monkeypatch.setattr(slow_previews, "WAIT_S", 0.05)
+    yield finish
+    finish()
+
+
+def test_an_upload_doesnt_wait_for_a_preview_that_takes_long(api, slow_drawing):
+    pid = _project(api)
+    r = _upload(api, pid, name="Assembly.step", data=b"big")
+    assert r.status_code == 201
+    cad = r.json()["cad_files"][0]
+    assert cad["versions"][0]["has_preview"] is False
+    r = _upload(api, pid, cad_id=cad["id"], name="Assembly.step", data=b"bigger")  # nor the next one
+    assert r.status_code == 201
+    assert api.get(f"/projects/{pid}/cad/{cad['id']}/versions/2/download").content == b"bigger"
+
+    slow_drawing()
+    versions = api.get(f"/projects/{pid}").json()["cad_files"][0]["versions"]
+    assert [(v["version"], v["has_preview"]) for v in versions] == [(2, True), (1, True)]
+    assert api.get(f"/projects/{pid}/cad/{cad['id']}/versions/1/preview").status_code == 200
+
+
+def test_a_preview_ready_in_time_is_in_the_answer(api, monkeypatch):
+    monkeypatch.setattr(slow_previews, "render_cad_preview", lambda path: _png_bytes())
+    cad = _upload(api, _project(api), name="Block.step").json()["cad_files"][0]
+    assert cad["versions"][0]["has_preview"] is True
+
+
+def test_a_file_deleted_while_its_preview_is_drawn_leaves_nothing_behind(api, slow_drawing):
+    pid = _project(api)
+    cad_id = _upload(api, pid, name="Assembly.step").json()["cad_files"][0]["id"]
+    folder = storage.effective_root("project") / str(pid) / "cad" / str(cad_id)
+    assert folder.is_dir()
+    api.delete(f"/projects/{pid}/cad/{cad_id}", params={"confirm": "true"}).raise_for_status()
+    slow_drawing()
+    assert not folder.exists()
+    assert api.get(f"/projects/{pid}").json()["cad_files"] == []
+
+
+def test_two_versions_sent_at_once_get_their_own_numbers(api, monkeypatch):
+    pid = _project(api)
+    cad_id = _upload(api, pid).json()["cad_files"][0]["id"]
+    save = storage.save_upload
+
+    def slowly(*args):
+        time.sleep(0.3)
+        return save(*args)
+
+    monkeypatch.setattr(storage, "save_upload", slowly)
+    with ThreadPoolExecutor(2) as pool:
+        sent = [pool.submit(_upload, api, pid, cad_id=cad_id, data=data) for data in (b"one", b"other")]
+    assert [s.result().status_code for s in sent] == [201, 201]
+    versions = api.get(f"/projects/{pid}").json()["cad_files"][0]["versions"]
+    assert [v["version"] for v in versions] == [3, 2, 1]
+    kept = {api.get(f"/projects/{pid}/cad/{cad_id}/versions/{n}/download").content for n in (2, 3)}
+    assert kept == {b"one", b"other"}
 
 
 # ------------------------------------------------------------------ the project files folder
