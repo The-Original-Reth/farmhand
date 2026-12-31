@@ -230,6 +230,7 @@ sudo docker compose down -v
   its size and how much is left, and with several files which one of how many and how far along all of them are.
   **Cancel upload** stops it while it's being sent. Once it's all sent the bar says **Processing…** while Farmhand
   saves the file (to the NAS) and draws its previews; if the upload fails, the bar goes and the reason is shown.
+  At most 1 GB can be uploaded at a time; bigger files can be copied onto the NAS and scanned in.
 - **Version numbers in names.** A new 3MF version is saved as `Goldfish ver 1.3mf`, the next one as
   `Goldfish ver 2.3mf` (a "ver N" the uploaded name already ends with is replaced, not added to). Files
   uploaded before this keep their names.
@@ -1519,13 +1520,15 @@ backend at all, use mockup mode (above).
 - **Backend:** `cd backend` then `python -m pytest -q`. A handful of tests check Linux-only behaviour (POSIX
   file permissions, symlinks, real mounts); on Windows they're skipped, saying why, and they run in the API's
   Docker image (Linux). Printers are tested against stand-ins for Moonraker and PrusaLink
-  (`tests/fake_moonraker.py`, `tests/fake_prusalink.py`).
+  (`tests/fake_moonraker.py`, `tests/fake_prusalink.py`). `ruff check .` (`pip install ruff`) looks for plain mistakes,
+  such as a name that doesn't exist.
 - **Frontend:** `npm run build` builds it; `npm run check:themes` checks every colour scheme's contrast;
   `npm run check:mock` checks the mockup answers every route of the real API.
 - **On GitHub:** every pull request, and every push to `main`, runs both of the above on Linux
   (`.github/workflows/tests.yml`): **Backend tests** (all of them, the Linux-only ones included) and **Frontend
-  build and checks**, and the **Plugin tests** of `plugins/hello` and `plugins/prusa-connect`. Their results show in
-  the pull request's checks.
+  build and checks**, the **Plugin tests** of `plugins/hello` and `plugins/prusa-connect`, and a **Code check** (ruff)
+  of the backend and those plugins. The backend tests also fail when they reach less than 90% of the code. Their
+  results show in the pull request's checks.
 - **Dependencies:** every Monday `.github/workflows/audit.yml` looks for known security problems in the packages used,
   and Dependabot opens pull requests with newer versions. The backend's exact versions are in
   `backend/requirements.txt`, worked out from `backend/requirements.in`.

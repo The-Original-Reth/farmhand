@@ -13,13 +13,13 @@ from sqlalchemy.orm import Session
 
 from ..models import Printer
 from ..parsers.gcode import GCODE_EXTENSIONS
+from ..upload_limit import MAX_UPLOAD_BYTES
 from . import bundle_service
 from . import moonraker as mr
 from . import prusalink as pl
 
 PRUSALINK_FREE = ("IDLE", "READY", "FINISHED", "STOPPED")  # states a Prusa printer takes a new print in
 KLIPPER_BUSY = ("printing", "paused")
-MAX_UPLOAD_BYTES = 1024 * 1024 * 1024  # a G-code sent from the page
 
 
 class PrinterBusy(Exception):

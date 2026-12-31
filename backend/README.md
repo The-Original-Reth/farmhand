@@ -101,6 +101,9 @@ Then open http://localhost:4545/docs for interactive API docs (FastAPI's
 auto-generated Swagger UI) — every endpoint below is browsable/testable
 there without writing any client code.
 
+A request that's too big is answered **413** while it's still arriving: more than 1 GB of files at a time, or 64 MB of
+anything else (`app/upload_limit.py`).
+
 ## Running tests
 
 ```bash

@@ -127,7 +127,7 @@ def test_utilization_shares_a_print_across_the_periods_it_ran_in(db_session):
 
 def test_the_farms_utilization_is_out_of_every_printers_time(db_session):
     db = db_session
-    a, b = make.printer(db, "A"), make.printer(db, "B")
+    a, _ = make.printer(db, "A"), make.printer(db, "B")
     job(db, a, at(2026, 11, 2), hours=72)
     out = stats(db, by="week", count=2, period="2026-W48")  # Nov 23 - 29: no print
     assert out["totals"]["utilization"] == 0

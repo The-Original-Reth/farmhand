@@ -84,6 +84,10 @@ export function mockApi() {
             }
           }
           const upload = (req.headers["content-type"] || "").includes("multipart/form-data");
+          // (upload_limit.py: 1 GB of files, and a little for the form around them)
+          if (upload && Number(req.headers["content-length"]) > 1025 * 1024 ** 2) {
+            return send(413, { detail: "That's too big: at most 1 GB can be uploaded at a time." });
+          }
           const chunks = [];
           for await (const chunk of req) {
             chunks.push(chunk);

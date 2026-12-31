@@ -32,7 +32,6 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from ... import storage
-from ...database import SessionLocal
 from ...periodic import PeriodicWorker
 
 log = logging.getLogger("farmhand")

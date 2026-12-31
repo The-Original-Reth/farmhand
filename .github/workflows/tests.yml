@@ -35,8 +35,22 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgomp1 libglu1-mesa libgl1 libxcursor1 libxft2 libxinerama1 libxrender1
-      - run: pip install -r requirements.txt
-      - run: python -m pytest -q
+      - run: pip install -r requirements.txt pytest-cov==7.1.0
+      # Fails too when the tests reach less of the code than this. It's kept a little under what they reach (92%), so
+      # only a real drop stops a change.
+      - run: python -m pytest -q --cov --cov-report=term:skip-covered --cov-fail-under=90
+
+  # Mistakes that can be seen without running anything: the rules are in backend/pyproject.toml
+  code:
+    name: Code check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.17.8
+      - run: ruff check --config backend/pyproject.toml backend plugins/hello plugins/prusa-connect
 
   # The plugins in this repository, each on its own as its container runs it. They need nothing beyond Python but pytest.
   plugins:
