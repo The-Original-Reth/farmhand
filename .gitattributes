@@ -1,2 +1,4 @@
 # Shell scripts run on the Linux server: always LF there, whatever this checkout uses
 *.sh text eol=lf
+# The frontend tests' expected answers: Vitest writes LF, on Windows too
+*.snap text eol=lf
