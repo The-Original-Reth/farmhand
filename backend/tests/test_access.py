@@ -131,6 +131,7 @@ def test_guessing_has_to_wait(locked, monkeypatch):
 
 def test_the_page_can_read_the_refusal_from_its_own_port(locked):
     origin = "http://192.168.1.5:3636"
+    locked.headers["Host"] = "192.168.1.5:4545"
     r = locked.get("/printers", headers={"Origin": origin})
     assert r.status_code == 401
     assert r.headers["access-control-allow-origin"] == origin and r.headers["access-control-allow-credentials"] == "true"
