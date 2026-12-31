@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from ... import storage
 from ...periodic import PeriodicWorker
+from .nas_plan import Do, decide
 
 log = logging.getLogger("farmhand")
 
@@ -43,6 +44,7 @@ SOON = 3  # seconds after a change through Farmhand that it's copied
 # A NAS folder found with none of the files it had, while there were at least this many: taken as one that isn't the
 # right folder or isn't all there (not as everything having been deleted by hand), so nothing is taken out here
 LOOKS_EMPTIED = 3
+COUNTED = {Do.COPY_IN: "copied_in", Do.COPY_OUT: "copied_out", Do.TAKE_OUT_HERE: "taken_out_here", Do.TAKE_OUT_THERE: "taken_out_there"}
 
 _lock = threading.Lock()  # one copying at a time
 _status = {"copied_at": None, "error": None, "copying": False}
@@ -182,16 +184,9 @@ def _sync() -> dict:
     if state.get("nas") != str(nas):  # (first time, or the stream folder is another one now: no deletions either way)
         state = {"nas": str(nas), "files": {}, "done": False}
     last: dict[str, list] = state.get("files") or {}
-    from .media import IMAGES, MUSIC, SLIDESHOWS
-
-    for d in (IMAGES, SLIDESHOWS, MUSIC):  # (both made, with their folders: each there to copy into by hand)
-        for root in (here, nas):
-            try:
-                (root / d).mkdir(parents=True, exist_ok=True)
-            except OSError:
-                pass  # (a read-only share: what's there is still copied in)
+    state["files"] = last
+    _make_folders(here, nas)
     mine, theirs = _files(here), (_files(nas) if nas.is_dir() else {})
-    counts = {"copied_in": 0, "copied_out": 0, "taken_out_here": 0, "taken_out_there": 0}
     emptied = not theirs and len(last) >= LOOKS_EMPTIED
     if emptied:
         log.warning("The NAS stream folder %s has none of the %d files it had: nothing is taken out of Farmhand's copy", nas, len(last))
@@ -199,57 +194,25 @@ def _sync() -> dict:
     def save() -> None:
         storage.write_text_atomically(here / STATE, json.dumps(state))
 
+    counts = dict.fromkeys(COUNTED.values(), 0)
     # (each slideshow's folder after its files, so one emptied is taken out once its files are)
     for rel in sorted(set(mine) | set(theirs) | set(last), key=lambda r: (r.endswith("/"), r)):
-        a, b, was = mine.get(rel), theirs.get(rel), last.get(rel)
-        if a and b and not rel.endswith("/") and a == b:  # the same file on both sides (found so the first time)
-            last[rel] = [a[0], a[1], b[1]]
+        do = decide(mine.get(rel), theirs.get(rel), last.get(rel), nas_emptied=emptied)
+        if rel.endswith("/"):
+            _do_folder(do, rel, here, nas, last)
             continue
-        here_changed = a is not None and (was is None or [a[0], a[1]] != [was[0], was[1]])
-        there_changed = b is not None and (was is None or [b[0], b[1]] != [was[0], was[2]])
-        if rel.endswith("/"):  # a slideshow's folder
-            if a and not b and (was is None or emptied):
-                (nas / rel).mkdir(parents=True, exist_ok=True)
-            elif b and not a and was is None:
-                (here / rel).mkdir(parents=True, exist_ok=True)
-            elif was and not a and b:
-                _take_out(nas, rel)
-            elif was and not b and a and not emptied:
-                _take_out(here, rel)
-            if (here / rel).is_dir() and (nas / rel).is_dir():
-                last[rel] = [-1, 0, 0]
-            else:
-                last.pop(rel, None)
+        if do is Do.REMEMBER:  # (from the listing: a file that's the same isn't asked about again on the NAS)
+            last[rel] = [*mine[rel], theirs[rel][1]]
             continue
-        if a and b and not here_changed and not there_changed:
-            continue
-        if a and (not b or (here_changed and (not there_changed or a[1] >= b[1]))) and not (not b and was and not emptied):
-            _copy(here / rel, nas / rel)
-            counts["copied_out"] += 1
-        elif b and (not a or there_changed) and not (not a and was):
-            _copy(nas / rel, here / rel)
-            counts["copied_in"] += 1
-        elif not a and b and was:  # taken out through Farmhand
-            _take_out(nas, rel)
-            counts["taken_out_there"] += 1
-            last.pop(rel, None)
-            continue
-        elif a and not b and was and not emptied:  # taken out on the NAS by hand
-            _take_out(here, rel)
-            counts["taken_out_here"] += 1
-            last.pop(rel, None)
-            continue
-        else:
-            last.pop(rel, None)
-            continue
-        sa, sb = (here / rel).stat(), (nas / rel).stat()
-        last[rel] = [sa.st_size, sa.st_mtime_ns, sb.st_mtime_ns]
-        state["files"] = last
-        save()  # (after each file: copying that fails part-way is picked up where it stopped)
+        _do_file(do, rel, here, nas, last)
+        if do in COUNTED:
+            counts[COUNTED[do]] += 1
+        if do in (Do.COPY_OUT, Do.COPY_IN):
+            save()  # (after each file: copying that fails part-way is picked up where it stopped)
     # the folders the slideshows had, gone from both sides: forgotten
     for rel in [r for r in last if r.endswith("/") and not (here / r).is_dir() and not (nas / r).is_dir()]:
         last.pop(rel)
-    state["files"], state["done"] = last, True
+    state["done"] = True
     save()
     if any(counts.values()):
         from . import media
@@ -257,6 +220,53 @@ def _sync() -> dict:
         media.forget(at_once=True)
         log.info("Stream control's folder and the NAS copy brought in step: %s", counts)
     return counts
+
+
+def _make_folders(here: Path, nas: Path) -> None:
+    """The pictures', slideshows' and music's folders on both sides: each there to copy into by hand."""
+    from .media import IMAGES, MUSIC, SLIDESHOWS
+
+    for d in (IMAGES, SLIDESHOWS, MUSIC):
+        for root in (here, nas):
+            try:
+                (root / d).mkdir(parents=True, exist_ok=True)
+            except OSError:
+                pass  # (a read-only share: what's there is still copied in)
+
+
+def _do_file(do: Do, rel: str, here: Path, nas: Path, last: dict[str, list]) -> None:
+    """What was decided for one file done, and `last` (each file when the two were last the same) kept to match."""
+    if do is Do.NOTHING:
+        return
+    if do is Do.COPY_OUT:
+        _copy(here / rel, nas / rel)
+    elif do is Do.COPY_IN:
+        _copy(nas / rel, here / rel)
+    elif do is Do.TAKE_OUT_THERE:
+        _take_out(nas, rel)
+    elif do is Do.TAKE_OUT_HERE:
+        _take_out(here, rel)
+    if do in (Do.COPY_OUT, Do.COPY_IN):
+        mine, theirs = (here / rel).stat(), (nas / rel).stat()
+        last[rel] = [mine.st_size, mine.st_mtime_ns, theirs.st_mtime_ns]
+    else:
+        last.pop(rel, None)
+
+
+def _do_folder(do: Do, rel: str, here: Path, nas: Path, last: dict[str, list]) -> None:
+    """The same for a slideshow's folder ("slideshows/Prints/"): made, or taken out once it's empty."""
+    if do is Do.COPY_OUT:
+        (nas / rel).mkdir(parents=True, exist_ok=True)
+    elif do is Do.COPY_IN:
+        (here / rel).mkdir(parents=True, exist_ok=True)
+    elif do is Do.TAKE_OUT_THERE:
+        _take_out(nas, rel)
+    elif do is Do.TAKE_OUT_HERE:
+        _take_out(here, rel)
+    if (here / rel).is_dir() and (nas / rel).is_dir():
+        last[rel] = [-1, 0, 0]
+    else:
+        last.pop(rel, None)
 
 
 def sync_quietly() -> dict | None:
