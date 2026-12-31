@@ -18,8 +18,9 @@ class PrusaLinkConnection(Base):
     notes the job that's running (current_job_id is PrusaLink's own id for it, current_print_id the PrintJob row
     Farmhand keeps for it), and closes that record once the job has ended.
 
-    NOTE: like a Moonraker API key, the password is stored as-is (it's needed on every call) and is never sent back
-    out through the API or written to the copy on the NAS.
+    NOTE: like a Moonraker API key, the password is stored as-is (it's needed on every call). It's never part of the
+    printer the API answers with, only given when the Edit form's Show asks for it, and it is written to the printer's
+    file in the settings copy on the NAS, so a restored printer connects straight away: that folder is to be kept private.
     """
 
     __tablename__ = "printer_prusalink"

@@ -32,8 +32,15 @@ const httpError = (status, statusText, body) => {
 // Whether a request failed for want of the sign-in: the sign-in page is up, and asking again before it's given is no use
 export const wantsSignIn = (error) => error.status === 401 && error.body?.kind === "sign_in";
 
+// The most that can be uploaded at a time, as the API has it (upload_limit.py). Said here before anything is sent: the
+// API stops listening to one that's too big, which a browser may only show as a lost connection.
+const MAX_UPLOAD_BYTES = 1024 ** 3;
+const tooBig = (body) =>
+  body instanceof FormData && [...body.values()].reduce((sum, v) => sum + (v instanceof File ? v.size : 0), 0) > MAX_UPLOAD_BYTES;
+
 // options.onProgress (an upload): sent with sendWithProgress below, which says how far along it is
 export async function request(path, options = {}) {
+  if (tooBig(options.body)) throw httpError(413, "", { detail: "That's too big: at most 1 GB can be uploaded at a time." });
   if (options.onProgress) return sendWithProgress(path, options);
   let res;
   try {

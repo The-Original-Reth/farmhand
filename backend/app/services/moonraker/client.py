@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 from typing import BinaryIO
-from urllib.parse import quote, urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, urljoin
 
 import httpx
 

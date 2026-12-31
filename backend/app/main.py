@@ -22,6 +22,7 @@ from .services.moonraker import MoonrakerError
 from .services.printer_ssh import SshError
 from .services.prusalink import PrusaLinkError
 from .services.send_print import PrinterBusy
+from .upload_limit import UploadLimit
 
 logger = logging.getLogger("farmhand.startup")
 
@@ -42,6 +43,9 @@ app = FastAPI(
     ),
     version="1.8.0",
 )
+
+# Before the door, so that wraps it: only someone signed in gets as far as sending anything
+app.add_middleware(UploadLimit)
 
 # Before CORS, so that wraps it: the page can read a "sign in first" too
 app.add_middleware(AccessGate)

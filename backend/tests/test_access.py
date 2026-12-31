@@ -198,6 +198,17 @@ def test_what_the_web_server_asks_before_a_cameras_video(api):
     assert api.get("/access/check").status_code == 401
 
 
+def test_what_is_open_without_the_password_is_exactly_this():
+    """Opening one more address to anyone on the network has to be meant: it's named here as well."""
+    assert access_gate.OPEN == {
+        ("GET", "/health"), ("GET", "/access"), ("POST", "/access/sign-in"), ("POST", "/access/sign-out"),
+        ("GET", "/plugins/farmhand-plugin.js"),
+    }
+    assert access_gate.OPEN_UNDER == ("/plugin-api/", "/stream-control/fonts/")
+    for method in ("GET", "HEAD", "POST"):  # what the web server asks before a camera's video: never open itself
+        assert not access_gate.is_open(method, "/access/check")
+
+
 def test_open_addresses_are_matched_whole():
     assert access_gate.is_open("HEAD", "/health")
     assert not access_gate.is_open("DELETE", "/access")
