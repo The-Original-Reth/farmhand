@@ -76,7 +76,8 @@ def test_a_stranger_is_asked_to_sign_in_not_told_the_limit(api, small, project):
 
 def test_the_page_can_read_the_refusal(api, small, project):
     origin = "http://192.168.1.5:3636"
-    r = api.post(f"/projects/{project}/doc", files={"file": ("a.bin", b"x" * 6_000_000)}, headers={"Origin": origin})
+    r = api.post(f"/projects/{project}/doc", files={"file": ("a.bin", b"x" * 6_000_000)},
+                 headers={"Origin": origin, "Host": "192.168.1.5:4545"})
     assert r.status_code == 413 and r.headers["access-control-allow-origin"] == origin
 
 

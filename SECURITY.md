@@ -19,6 +19,10 @@ API keys saved in it. It's one password for the whole farm, so everyone who has 
   the plugin API, not what its page does in your browser. Only add plugins you trust.
 - The server's container can mount network shares, which takes extra privileges (`SYS_ADMIN`, and no AppArmor profile).
   Run it on a computer where that's acceptable.
+- **Another website open in your browser can't read Farmhand's answers.** Only Farmhand's own page can: the one on port
+  3636 of the address or name you opened it at. If you open it another way (through your own web server, say) and it
+  can't reach Farmhand, put that address in the `.env` file beside `docker-compose.yml`, like
+  `FARMHAND_CORS_ORIGINS=https://farm.example`, and run `sudo docker compose up -d`.
 - Camera streams passed on by go2rtc (port 8554) don't ask for the password.
 - The database's port (2727) can only be reached from the computer Farmhand runs on.
 - The settings copy on your NAS holds the printers' API keys and passwords: keep that folder private.
