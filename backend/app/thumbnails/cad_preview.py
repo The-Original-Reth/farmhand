@@ -37,6 +37,11 @@ _PICTURE = (".png", ".jpg", ".jpeg")
 _IMAGE = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
 
 
+def is_slow(path: str) -> bool:
+    """Can this file's preview take long (up to MESH_TIMEOUT_S) to draw?"""
+    return Path(path).suffix.lower() in MESHED
+
+
 def render_cad_preview(path: str, size_px: int = SIZE_PX) -> bytes | None:
     """A PNG preview of the CAD file at `path`, or None when one can't be made."""
     ext = Path(path).suffix.lower()

@@ -7,6 +7,7 @@ files.
 from __future__ import annotations
 
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,10 +21,14 @@ from ..models import (
     ProjectFolder, ProjectStlFile, ProjectStlVersion, ProjectThreemfFile, ProjectThreemfGcode, ProjectThreemfVersion,
 )
 from ..names import with_version
-from ..thumbnails.cad_preview import render_cad_preview
+from ..thumbnails.cad_preview import is_slow, render_cad_preview
+from . import slow_previews
 from .project_base import link_printer, require_printer_exists, require_project
 
 MAX_NOTE_LENGTH = 2000
+
+# One new version of a file at a time, by (kind, file id): two sent at once would both take the same number
+_adding: dict[tuple[str, int], threading.Lock] = {}
 
 
 @dataclass(frozen=True)
@@ -87,23 +92,34 @@ def files_of(v) -> list[str | None]:
     return [v.file_path, v.thumbnail_path, storage.preview_beside(v.file_path), gcode.file_path if gcode else None]
 
 
-def _add_version(db: Session, kind: Kind, f, number: int, filename: str, file_obj, note: str | None) -> None:
-    """Write the file (and its preview) and record it. A record that can't be saved takes its files back out."""
+def _add_version(db: Session, kind: Kind, f, number: int, filename: str, file_obj, note: str | None) -> tuple[int, str]:
+    """Write the file (and its preview, unless it's a slow one: _draw_slow) and record it. A record that can't be saved
+    takes its files back out. Returns the version's id and where its file is."""
     name = with_version(Path(filename or "").name or kind.noun, number)
     folder = project_folder(db, f.project_id)  # its own folder in the project files folder, chosen now if it has none
     path = storage.save_upload(storage.project_file_dir(folder, kind.folder, f.id, number, fresh=True), name, file_obj)
-    png = render_cad_preview(path)
+    png = None if is_slow(path) else render_cad_preview(path)
     thumb = storage.save_preview_beside(path, png) if png else None
     try:
-        db.add(kind.version_cls(
+        v = kind.version_cls(
             **{kind.file_fk: f.id}, version=number, filename=name, file_path=path, thumbnail_path=thumb,
             size_bytes=os.path.getsize(path), note=note,
-        ))
+        )
+        db.add(v)
+        db.flush()
+        version_id = v.id  # read now: once committed, it would be read from the database again
         db.commit()
     except Exception:
         db.rollback()
         storage.delete_files([path, thumb])
         raise
+    return version_id, path
+
+
+def _draw_slow(db: Session, kind: Kind, version_id: int, path: str) -> None:
+    """A preview that can take long is drawn once its file is saved, without holding up the upload (slow_previews.py)."""
+    if is_slow(path):
+        slow_previews.draw(db, kind.version_cls, version_id, path)
 
 
 def upload(
@@ -125,21 +141,26 @@ def upload(
     db.add(f)
     db.flush()
     try:
-        _add_version(db, kind, f, 1, filename, file_obj, note)
+        saved = _add_version(db, kind, f, 1, filename, file_obj, note)
     except Exception:
         db.rollback()
         raise
+    _draw_slow(db, kind, *saved)
     if kind is THREEMF and printer_id is not None:
         link_printer(db, project_id, printer_id)
     return f
 
 
 def add_version(db: Session, kind: Kind, project_id: int, file_id: int, filename: str, file_obj, note: str | None = None) -> None:
-    f = _require_file(db, kind, project_id, file_id)
+    _require_file(db, kind, project_id, file_id)
     check_type(kind, filename)
     note = _clean_note(note)
-    newest = max((v.version for v in f.versions), default=0)
-    _add_version(db, kind, f, newest + 1, filename, file_obj, note)
+    with _adding.setdefault((kind.key, file_id), threading.Lock()):
+        db.expire_all()  # one that was being added meanwhile counts
+        f = _require_file(db, kind, project_id, file_id)
+        newest = max((v.version for v in f.versions), default=0)
+        saved = _add_version(db, kind, f, newest + 1, filename, file_obj, note)
+    _draw_slow(db, kind, *saved)
 
 
 def delete_version(db: Session, kind: Kind, project_id: int, file_id: int, version: int) -> None:
