@@ -42,7 +42,7 @@ app = FastAPI(
         "Catalogs and versions a 3D print farm's files (STL models, the 3MFs sliced from them, G-code, projects) and "
         "talks to its printers (Klipper/Moonraker, Prusa/PrusaLink): print history, power, maintenance, sending prints."
     ),
-    version="1.9.0",
+    version="1.9.1",
 )
 
 # Before the door, so that wraps it: only someone signed in gets as far as sending anything
